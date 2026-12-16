@@ -259,12 +259,14 @@ public sealed class MainForm : Form
             BackColor = DarkTheme.BgMain,
             Padding = new Padding(10, 2, 10, 6),
         };
-        split.Panel1MinSize = 360;
-        split.Panel2MinSize = 360;
         Shown += (_, _) =>
         {
             if (split.Width > 800)
+            {
+                split.Panel1MinSize = 360;
+                split.Panel2MinSize = 360;
                 split.SplitterDistance = (int)(split.Width * 0.58);
+            }
         };
 
         // Virtual ListView
@@ -308,6 +310,7 @@ public sealed class MainForm : Form
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Buttons
 
         _headerLbl.AutoSize = true;
+        _headerLbl.UseMnemonic = false;
         _headerLbl.ForeColor = DarkTheme.FgAccent;
         _headerLbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
         _headerLbl.MaximumSize = new Size(560, 0);

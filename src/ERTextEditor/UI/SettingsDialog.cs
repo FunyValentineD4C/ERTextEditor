@@ -18,9 +18,9 @@ public sealed class SettingsDialog : Form
         _uiLang = cfg.UiLanguage;
 
         Text = UiStrings.T(_uiLang, "SettingsTitle");
-        Width = 760;
+        Width = 1020;
         Height = 360;
-        MinimumSize = new Size(640, 340);
+        MinimumSize = new Size(860, 340);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -98,7 +98,7 @@ public sealed class SettingsDialog : Form
             Margin = new Padding(0, 10, 0, 0),
         };
 
-        var saveBtn = new Button { Text = UiStrings.T(_uiLang, "SaveAndReload"), AutoSize = true, Padding = new Padding(10, 4, 10, 4) };
+        var saveBtn = new Button { Text = UiStrings.T(_uiLang, "SaveAndReload"), UseMnemonic = false, AutoSize = true, Padding = new Padding(10, 4, 10, 4) };
         DarkTheme.StyleButton(saveBtn, accent: true);
         saveBtn.Click += OnSaveClicked;
 
