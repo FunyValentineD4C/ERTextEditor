@@ -1,0 +1,1097 @@
+using System.Diagnostics;
+using System.Reflection;
+using ERTextEditor.Core;
+
+namespace ERTextEditor.UI;
+
+public sealed class MainForm : Form
+{
+    private sealed class EntryRecord
+    {
+        public required string Archive { get; init; }
+        public required string FmgName { get; init; }
+        public required int Tid { get; init; }
+        public required string OrigText { get; init; }
+        public required string LinkedName { get; init; }
+        public required bool IsInfusionDuplicate { get; init; }
+        public required bool IsPlaceholder { get; init; }
+        public int InfusionCopyCount { get; set; }
+        public string SearchBlob { get; set; } = "";
+        public (string Archive, string FmgName, int Tid) Key => (Archive, FmgName, Tid);
+    }
+
+    private readonly AppConfig _cfg;
+    private OverridesDocument _overrides;
+    private Bhd5Reader? _bhd5;
+    private OodleNative? _oodle;
+    private string _loadedSourcesDesc = "";
+
+    private List<EntryRecord> _allEntries = new();
+    private Dictionary<(string Archive, string FmgName, int Tid), EntryRecord> _entryMap = new();
+    private Dictionary<(string Archive, string FmgName, string OrigText), List<int>> _sameTextGroups = new();
+    private List<EntryRecord> _filteredEntries = new();
+    private List<string> _presentFmgs = new();
+
+    private (string Archive, string FmgName, int Tid)? _selectedKey;
+    private List<int> _currentSiblings = new();
+    private bool _dirtyEditor;
+    private bool _suppressDirty;
+    private bool _suppressComboEvents;
+    private bool _isLoading;
+
+    // UI Controls
+    private readonly Label _searchLbl = new();
+    private readonly TextBox _searchBox = new();
+    private readonly Button _clearSearchBtn = new();
+    private readonly Label _langLbl = new();
+    private readonly ComboBox _gameLangCombo = new();
+    private readonly Label _catLbl = new();
+    private readonly ComboBox _categoryCombo = new();
+    private readonly Button _uiLangBtn = new();
+    private readonly CheckBox _onlyEditedChk = new();
+    private readonly CheckBox _hideInfusionsChk = new();
+    private readonly CheckBox _hidePlaceholdersChk = new();
+    private readonly Button _buildBtn = new();
+    private readonly Button _openOutBtn = new();
+    private readonly Button _settingsBtn = new();
+
+    private readonly ListView _listView = new();
+    private readonly Label _headerLbl = new();
+    private readonly FlowLayoutPanel _relatedPanel = new();
+    private readonly Label _origLbl = new();
+    private readonly TextBox _origBox = new();
+    private readonly Label _editLbl = new();
+    private readonly Label _dirtyLbl = new();
+    private readonly Label _tagWarnLbl = new();
+    private readonly TextBox _editBox = new();
+    private readonly CheckBox _syncCopiesChk = new();
+    private readonly Button _saveBtn = new();
+    private readonly Button _insertOrigBtn = new();
+    private readonly Button _resetBtn = new();
+    private readonly Label _statusLbl = new();
+    private readonly System.Windows.Forms.Timer _searchTimer = new();
+
+    public MainForm()
+    {
+        _cfg = ModProject.LoadConfig();
+        _overrides = ModProject.LoadOverrides(_cfg.Language);
+
+        Width = 1360;
+        Height = 840;
+        MinimumSize = new Size(1040, 660);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = DarkTheme.BgMain;
+        ForeColor = DarkTheme.FgText;
+        Font = new Font("Segoe UI", 9.5f);
+        KeyPreview = true;
+        DarkTheme.EnableDarkTitleBar(this);
+
+        _searchTimer.Interval = 100;
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            ApplyFilter();
+        };
+
+        BuildLayout();
+        ApplyUiLanguage();
+
+        Shown += async (_, _) => await ReloadArchivesAsync();
+        FormClosing += OnFormClosing;
+    }
+
+    private string UiLang => _cfg.UiLanguage;
+
+    private void BuildLayout()
+    {
+        // Top Toolbar Row 1 & 2
+        var topContainer = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 76,
+            Padding = new Padding(10, 8, 10, 4),
+            BackColor = DarkTheme.BgMain,
+        };
+
+        var row1 = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 34,
+            ColumnCount = 9,
+        };
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Search lbl
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // Search box
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Clear
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Lang lbl
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); // Lang combo
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Cat lbl
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 240)); // Cat combo
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // UI lang toggle
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Settings
+
+        _searchLbl.AutoSize = true;
+        _searchLbl.Anchor = AnchorStyles.Left;
+        _searchLbl.Margin = new Padding(0, 6, 6, 0);
+
+        _searchBox.Dock = DockStyle.Fill;
+        _searchBox.Margin = new Padding(0, 3, 4, 0);
+        DarkTheme.StyleTextBox(_searchBox);
+        _searchBox.TextChanged += (_, _) =>
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        };
+
+        _clearSearchBtn.AutoSize = true;
+        _clearSearchBtn.Margin = new Padding(0, 2, 10, 0);
+        DarkTheme.StyleButton(_clearSearchBtn);
+        _clearSearchBtn.Click += (_, _) => { _searchBox.Text = ""; _searchBox.Focus(); };
+
+        _langLbl.AutoSize = true;
+        _langLbl.Anchor = AnchorStyles.Left;
+        _langLbl.Margin = new Padding(0, 6, 6, 0);
+
+        _gameLangCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _gameLangCombo.Dock = DockStyle.Fill;
+        _gameLangCombo.Margin = new Padding(0, 3, 10, 0);
+        DarkTheme.StyleCombo(_gameLangCombo);
+        foreach (var l in TextMetadata.Languages)
+            _gameLangCombo.Items.Add(l.DisplayName);
+        _gameLangCombo.SelectedIndexChanged += OnGameLangChanged;
+
+        _catLbl.AutoSize = true;
+        _catLbl.Anchor = AnchorStyles.Left;
+        _catLbl.Margin = new Padding(0, 6, 6, 0);
+
+        _categoryCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _categoryCombo.Dock = DockStyle.Fill;
+        _categoryCombo.Margin = new Padding(0, 3, 10, 0);
+        DarkTheme.StyleCombo(_categoryCombo);
+        _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
+
+        _uiLangBtn.AutoSize = true;
+        _uiLangBtn.Margin = new Padding(0, 2, 6, 0);
+        DarkTheme.StyleButton(_uiLangBtn);
+        _uiLangBtn.Click += (_, _) =>
+        {
+            _cfg.UiLanguage = _cfg.UiLanguage == "ru" ? "en" : "ru";
+            ModProject.SaveConfig(_cfg);
+            ApplyUiLanguage();
+        };
+
+        _settingsBtn.AutoSize = true;
+        _settingsBtn.Margin = new Padding(0, 2, 0, 0);
+        DarkTheme.StyleButton(_settingsBtn);
+        _settingsBtn.Click += async (_, _) =>
+        {
+            if (!ConfirmDiscardUnsaved()) return;
+            using var dlg = new SettingsDialog(_cfg);
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+                await ReloadArchivesAsync();
+        };
+
+        row1.Controls.Add(_searchLbl, 0, 0);
+        row1.Controls.Add(_searchBox, 1, 0);
+        row1.Controls.Add(_clearSearchBtn, 2, 0);
+        row1.Controls.Add(_langLbl, 3, 0);
+        row1.Controls.Add(_gameLangCombo, 4, 0);
+        row1.Controls.Add(_catLbl, 5, 0);
+        row1.Controls.Add(_categoryCombo, 6, 0);
+        row1.Controls.Add(_uiLangBtn, 7, 0);
+        row1.Controls.Add(_settingsBtn, 8, 0);
+
+        var row2 = new Panel { Dock = DockStyle.Bottom, Height = 32 };
+        var chkFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            Padding = new Padding(0, 4, 0, 0),
+        };
+        _onlyEditedChk.AutoSize = true;
+        _onlyEditedChk.Margin = new Padding(0, 2, 14, 0);
+        _onlyEditedChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _hideInfusionsChk.AutoSize = true;
+        _hideInfusionsChk.Checked = true;
+        _hideInfusionsChk.Margin = new Padding(0, 2, 14, 0);
+        _hideInfusionsChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _hidePlaceholdersChk.AutoSize = true;
+        _hidePlaceholdersChk.Checked = true;
+        _hidePlaceholdersChk.Margin = new Padding(0, 2, 14, 0);
+        _hidePlaceholdersChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        chkFlow.Controls.Add(_onlyEditedChk);
+        chkFlow.Controls.Add(_hideInfusionsChk);
+        chkFlow.Controls.Add(_hidePlaceholdersChk);
+
+        var actFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            FlowDirection = FlowDirection.RightToLeft,
+        };
+        _openOutBtn.AutoSize = true;
+        _openOutBtn.Margin = new Padding(6, 2, 0, 0);
+        DarkTheme.StyleButton(_openOutBtn);
+        _openOutBtn.Click += (_, _) => OpenOutputFolder();
+
+        _buildBtn.AutoSize = true;
+        _buildBtn.Margin = new Padding(0, 2, 0, 0);
+        DarkTheme.StyleButton(_buildBtn, accent: true);
+        _buildBtn.Click += (_, _) => BuildMod();
+
+        actFlow.Controls.Add(_openOutBtn);
+        actFlow.Controls.Add(_buildBtn);
+
+        row2.Controls.Add(chkFlow);
+        row2.Controls.Add(actFlow);
+
+        topContainer.Controls.Add(row1);
+        topContainer.Controls.Add(row2);
+
+        // Split Container
+        var split = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = 6,
+            BackColor = DarkTheme.BgMain,
+            Padding = new Padding(10, 2, 10, 6),
+        };
+        split.Panel1MinSize = 360;
+        split.Panel2MinSize = 360;
+        Shown += (_, _) =>
+        {
+            if (split.Width > 800)
+                split.SplitterDistance = (int)(split.Width * 0.58);
+        };
+
+        // Virtual ListView
+        _listView.Dock = DockStyle.Fill;
+        _listView.View = View.Details;
+        _listView.FullRowSelect = true;
+        _listView.HideSelection = false;
+        _listView.MultiSelect = false;
+        _listView.VirtualMode = true;
+        _listView.BackColor = DarkTheme.BgInput;
+        _listView.ForeColor = DarkTheme.FgText;
+        _listView.BorderStyle = BorderStyle.FixedSingle;
+        EnableDoubleBuffering(_listView);
+
+        _listView.Columns.Add("", 28, HorizontalAlignment.Center);
+        _listView.Columns.Add("", 180);
+        _listView.Columns.Add("", 82, HorizontalAlignment.Right);
+        _listView.Columns.Add("", 160);
+        _listView.Columns.Add("", 340);
+        _listView.RetrieveVirtualItem += OnRetrieveVirtualItem;
+        _listView.SelectedIndexChanged += OnListSelectedIndexChanged;
+        split.Panel1.Controls.Add(_listView);
+
+        // Right Editor Panel
+        var right = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            Padding = new Padding(14, 12, 14, 12),
+            ColumnCount = 1,
+            RowCount = 9,
+        };
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Header
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Related tabs
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Original lbl
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 42)); // Original box
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Edit hdr
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Tag warning
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 58)); // Edit box
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Sync copies
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Buttons
+
+        _headerLbl.AutoSize = true;
+        _headerLbl.ForeColor = DarkTheme.FgAccent;
+        _headerLbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+        _headerLbl.MaximumSize = new Size(560, 0);
+
+        _relatedPanel.AutoSize = true;
+        _relatedPanel.Margin = new Padding(0, 6, 0, 6);
+        _relatedPanel.Visible = false;
+
+        _origLbl.AutoSize = true;
+        _origLbl.ForeColor = DarkTheme.FgMuted;
+        _origLbl.Margin = new Padding(0, 2, 0, 2);
+
+        _origBox.Multiline = true;
+        _origBox.ReadOnly = true;
+        _origBox.ScrollBars = ScrollBars.Vertical;
+        _origBox.Dock = DockStyle.Fill;
+        DarkTheme.StyleTextBox(_origBox);
+        _origBox.ForeColor = Color.FromArgb(201, 209, 217);
+
+        var editHdrPanel = new Panel { Dock = DockStyle.Fill, Height = 22, Margin = new Padding(0, 8, 0, 0) };
+        _editLbl.AutoSize = true;
+        _editLbl.Dock = DockStyle.Left;
+        _dirtyLbl.AutoSize = true;
+        _dirtyLbl.Dock = DockStyle.Right;
+        _dirtyLbl.ForeColor = DarkTheme.FgWarn;
+        editHdrPanel.Controls.Add(_editLbl);
+        editHdrPanel.Controls.Add(_dirtyLbl);
+
+        _tagWarnLbl.AutoSize = true;
+        _tagWarnLbl.ForeColor = DarkTheme.FgWarn;
+        _tagWarnLbl.Margin = new Padding(0, 2, 0, 2);
+        _tagWarnLbl.MaximumSize = new Size(560, 0);
+
+        _editBox.Multiline = true;
+        _editBox.AcceptsReturn = true;
+        _editBox.ScrollBars = ScrollBars.Vertical;
+        _editBox.Dock = DockStyle.Fill;
+        DarkTheme.StyleTextBox(_editBox);
+        _editBox.TextChanged += OnEditBoxChanged;
+
+        _syncCopiesChk.AutoSize = true;
+        _syncCopiesChk.Margin = new Padding(0, 6, 0, 4);
+        _syncCopiesChk.Visible = false;
+
+        var btnPanel = new Panel { Dock = DockStyle.Fill, Height = 34, Margin = new Padding(0, 6, 0, 0) };
+        _saveBtn.AutoSize = true;
+        _saveBtn.Dock = DockStyle.Left;
+        DarkTheme.StyleButton(_saveBtn, accent: true);
+        _saveBtn.Click += (_, _) => SaveCurrentEntry();
+
+        _insertOrigBtn.AutoSize = true;
+        _insertOrigBtn.Location = new Point(185, 0);
+        DarkTheme.StyleButton(_insertOrigBtn);
+        _insertOrigBtn.Click += (_, _) => InsertOriginalToEdit();
+
+        _resetBtn.AutoSize = true;
+        _resetBtn.Dock = DockStyle.Right;
+        DarkTheme.StyleButton(_resetBtn);
+        _resetBtn.Click += (_, _) => ResetCurrentEntry();
+
+        btnPanel.Controls.Add(_insertOrigBtn);
+        btnPanel.Controls.Add(_saveBtn);
+        btnPanel.Controls.Add(_resetBtn);
+
+        right.Controls.Add(_headerLbl, 0, 0);
+        right.Controls.Add(_relatedPanel, 0, 1);
+        right.Controls.Add(_origLbl, 0, 2);
+        right.Controls.Add(_origBox, 0, 3);
+        right.Controls.Add(editHdrPanel, 0, 4);
+        right.Controls.Add(_tagWarnLbl, 0, 5);
+        right.Controls.Add(_editBox, 0, 6);
+        right.Controls.Add(_syncCopiesChk, 0, 7);
+        right.Controls.Add(btnPanel, 0, 8);
+        split.Panel2.Controls.Add(right);
+
+        // Bottom Status Bar
+        var statusBar = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 26,
+            BackColor = Color.FromArgb(18, 20, 25),
+            Padding = new Padding(10, 4, 10, 2),
+        };
+        _statusLbl.Dock = DockStyle.Fill;
+        _statusLbl.ForeColor = DarkTheme.FgMuted;
+        _statusLbl.Font = new Font("Segoe UI", 9f);
+        statusBar.Controls.Add(_statusLbl);
+
+        Controls.Add(split);
+        Controls.Add(topContainer);
+        Controls.Add(statusBar);
+
+        SelectGameLangInCombo(_cfg.Language);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.S))
+        {
+            SaveCurrentEntry();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            _searchBox.Focus();
+            _searchBox.SelectAll();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.A) && ActiveControl is TextBox tb)
+        {
+            tb.SelectAll();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void ApplyUiLanguage()
+    {
+        Text = UiStrings.T(UiLang, "AppTitle");
+        _searchLbl.Text = UiStrings.T(UiLang, "Search");
+        _clearSearchBtn.Text = UiStrings.T(UiLang, "Clear");
+        _langLbl.Text = UiStrings.T(UiLang, "GameLang");
+        _catLbl.Text = UiStrings.T(UiLang, "Category");
+        _uiLangBtn.Text = UiLang == "ru" ? "UI: RU" : "UI: EN";
+        _hideInfusionsChk.Text = UiStrings.T(UiLang, "HideInfusions");
+        _hidePlaceholdersChk.Text = UiStrings.T(UiLang, "HidePlaceholders");
+        _buildBtn.Text = UiStrings.T(UiLang, "BuildMod");
+        _openOutBtn.Text = UiStrings.T(UiLang, "OpenOutput");
+        _settingsBtn.Text = UiStrings.T(UiLang, "Settings");
+
+        _listView.Columns[0].Text = UiStrings.T(UiLang, "ColEdited");
+        _listView.Columns[1].Text = UiStrings.T(UiLang, "ColCategory");
+        _listView.Columns[2].Text = UiStrings.T(UiLang, "ColId");
+        _listView.Columns[3].Text = UiStrings.T(UiLang, "ColLinked");
+        _listView.Columns[4].Text = UiStrings.T(UiLang, "ColText");
+
+        _origLbl.Text = UiStrings.T(UiLang, "Original");
+        _editLbl.Text = UiStrings.T(UiLang, "Replacement");
+        _saveBtn.Text = UiStrings.T(UiLang, "SaveBtn");
+        _insertOrigBtn.Text = UiStrings.T(UiLang, "InsertOrigBtn");
+        _resetBtn.Text = UiStrings.T(UiLang, "ResetBtn");
+        if (_selectedKey is null)
+            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+
+        RefreshCategoryCombo();
+        UpdateEditedCounter();
+        _listView.Invalidate();
+    }
+
+    private void SelectGameLangInCombo(string langCode)
+    {
+        _suppressComboEvents = true;
+        int idx = 0;
+        for (int i = 0; i < TextMetadata.Languages.Count; i++)
+        {
+            if (string.Equals(TextMetadata.Languages[i].Code, langCode, StringComparison.OrdinalIgnoreCase))
+            {
+                idx = i;
+                break;
+            }
+        }
+        _gameLangCombo.SelectedIndex = idx;
+        _suppressComboEvents = false;
+    }
+
+    private async void OnGameLangChanged(object? sender, EventArgs e)
+    {
+        if (_suppressComboEvents || _gameLangCombo.SelectedIndex < 0)
+            return;
+        string newLang = TextMetadata.Languages[_gameLangCombo.SelectedIndex].Code;
+        if (string.Equals(newLang, _cfg.Language, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!ConfirmDiscardUnsaved())
+        {
+            SelectGameLangInCombo(_cfg.Language);
+            return;
+        }
+
+        _cfg.Language = newLang;
+        ModProject.SaveConfig(_cfg);
+        _overrides = ModProject.LoadOverrides(newLang);
+        await ReloadArchivesAsync();
+    }
+
+    private async Task ReloadArchivesAsync()
+    {
+        if (_isLoading)
+            return;
+        _isLoading = true;
+        _buildBtn.Enabled = false;
+        _statusLbl.Text = UiStrings.T(UiLang, "Loading");
+
+        try
+        {
+            var result = await Task.Run(() => BuildIndexData());
+            _bhd5 = result.Bhd5;
+            _oodle = result.Oodle;
+            _allEntries = result.Entries;
+            _entryMap = result.EntryMap;
+            _sameTextGroups = result.SameTextGroups;
+            _presentFmgs = result.PresentFmgs;
+            _loadedSourcesDesc = result.SourcesDesc;
+
+            _selectedKey = null;
+            _dirtyEditor = false;
+            _dirtyLbl.Text = "";
+            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+            _origBox.Text = "";
+            _suppressDirty = true;
+            _editBox.Text = "";
+            _suppressDirty = false;
+            _relatedPanel.Visible = false;
+            _syncCopiesChk.Visible = false;
+
+            RefreshCategoryCombo();
+            UpdateEditedCounter();
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            _statusLbl.Text = ex.Message;
+            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "LoadErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _isLoading = false;
+            _buildBtn.Enabled = true;
+        }
+    }
+
+    private (
+        Bhd5Reader? Bhd5,
+        OodleNative? Oodle,
+        List<EntryRecord> Entries,
+        Dictionary<(string, string, int), EntryRecord> EntryMap,
+        Dictionary<(string, string, string), List<int>> SameTextGroups,
+        List<string> PresentFmgs,
+        string SourcesDesc) BuildIndexData()
+    {
+        string? gameDir = GameLocator.FindGameDirectory(_cfg.GameDir);
+        if (gameDir is not null && string.IsNullOrWhiteSpace(_cfg.GameDir))
+        {
+            _cfg.GameDir = gameDir;
+            ModProject.SaveConfig(_cfg);
+        }
+
+        OodleNative? oodle = OodleNative.TryLoad(GameLocator.FindOodleDll(gameDir));
+        Bhd5Reader? bhd5 = _bhd5;
+        if (gameDir is not null && bhd5 is null && GameLocator.IsValidGameDirectory(gameDir))
+        {
+            bhd5 = Bhd5Reader.Open(gameDir);
+        }
+
+        var loaded = new Dictionary<string, Dictionary<string, Dictionary<int, string>>>();
+
+        foreach (string key in new[] { "item", "menu" })
+        {
+            ArchiveSource? src = ModProject.ResolveArchiveSource(_cfg, bhd5, _cfg.Language, key);
+            if (src is not null)
+            {
+                loaded[key] = Bnd4Fmg.LoadArchiveFmgs(src.RawBytes, oodle);
+            }
+            else
+            {
+                loaded[key] = new Dictionary<string, Dictionary<int, string>>();
+            }
+        }
+
+        if (loaded["item"].Count == 0 && loaded["menu"].Count == 0)
+            throw new FileNotFoundException(UiStrings.T(UiLang, "NoSourceError"));
+
+        var entries = new List<EntryRecord>(130000);
+        var entryMap = new Dictionary<(string, string, int), EntryRecord>(130000);
+        var sameTextGroups = new Dictionary<(string, string, string), List<int>>(90000);
+        var infusionCounts = new Dictionary<(string, string, int), int>();
+        var presentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (archiveKey, fmgDict) in loaded)
+        {
+            foreach (var (fmgName, idMap) in fmgDict)
+            {
+                presentSet.Add(fmgName);
+                string? family = TextMetadata.GetFamilyForFmg(fmgName);
+                Dictionary<int, string>? nameTable = null;
+                string? nameFmg = null;
+                if (family is not null)
+                {
+                    nameFmg = TextMetadata.PairedFamilies[family].NameFmg;
+                    fmgDict.TryGetValue(nameFmg, out nameTable);
+                }
+
+                bool isWeaponCopyFmg =
+                    string.Equals(fmgName, "WeaponCaption.fmg", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(fmgName, "WeaponInfo.fmg", StringComparison.OrdinalIgnoreCase);
+
+                if (isWeaponCopyFmg)
+                {
+                    foreach (var (tid, orig) in idMap)
+                    {
+                        if (string.IsNullOrEmpty(orig) || tid % 10000 == 0)
+                            continue;
+                        int baseId = (tid / 10000) * 10000;
+                        if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
+                        {
+                            var k = (archiveKey, fmgName, baseId);
+                            infusionCounts[k] = infusionCounts.GetValueOrDefault(k) + 1;
+                        }
+                    }
+                }
+
+                foreach (var (tid, orig) in idMap.OrderBy(kv => kv.Key))
+                {
+                    if (string.IsNullOrEmpty(orig))
+                        continue;
+
+                    var sgKey = (archiveKey, fmgName, orig);
+                    if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
+                    {
+                        sibs = new List<int>(1);
+                        sameTextGroups[sgKey] = sibs;
+                    }
+                    sibs.Add(tid);
+
+                    string linkedName = "";
+                    if (nameTable is not null && !string.Equals(fmgName, nameFmg, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!nameTable.TryGetValue(tid, out linkedName!) && tid % 10000 != 0)
+                            nameTable.TryGetValue((tid / 10000) * 10000, out linkedName!);
+                        linkedName ??= "";
+                    }
+
+                    bool isInfDup = false;
+                    if (isWeaponCopyFmg && tid % 10000 != 0)
+                    {
+                        int baseId = (tid / 10000) * 10000;
+                        if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
+                            isInfDup = true;
+                    }
+
+                    string ov = GetOverride(archiveKey, fmgName, tid) ?? "";
+                    var rec = new EntryRecord
+                    {
+                        Archive = archiveKey,
+                        FmgName = fmgName,
+                        Tid = tid,
+                        OrigText = orig,
+                        LinkedName = linkedName,
+                        IsInfusionDuplicate = isInfDup,
+                        IsPlaceholder = TextMetadata.IsPlaceholderText(orig),
+                        SearchBlob = TextMetadata.NormalizeSearch($"{tid} {linkedName} {orig} {ov}"),
+                    };
+                    entries.Add(rec);
+                    entryMap[rec.Key] = rec;
+                }
+            }
+        }
+
+        foreach (var ((arch, fn, baseId), cnt) in infusionCounts)
+        {
+            if (entryMap.TryGetValue((arch, fn, baseId), out var rec))
+                rec.InfusionCopyCount = cnt;
+        }
+
+        entries.Sort((a, b) =>
+        {
+            int cmp = TextMetadata.GetFmgOrder(a.FmgName).CompareTo(TextMetadata.GetFmgOrder(b.FmgName));
+            return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
+        });
+
+        var orderedPresent = TextMetadata.FmgSortOrder.Where(presentSet.Contains).ToList();
+        orderedPresent.AddRange(presentSet.Except(orderedPresent, StringComparer.OrdinalIgnoreCase).OrderBy(x => x));
+
+        string desc = string.IsNullOrWhiteSpace(_cfg.ModOverlayDir) ? "Vanilla Data0.bdt" : "Mod Overlay + Vanilla";
+        return (bhd5, oodle, entries, entryMap, sameTextGroups, orderedPresent, desc);
+    }
+
+    private void RefreshCategoryCombo()
+    {
+        _suppressComboEvents = true;
+        string? prev = _categoryCombo.SelectedIndex > 0 && _categoryCombo.SelectedIndex - 1 < _presentFmgs.Count
+            ? _presentFmgs[_categoryCombo.SelectedIndex - 1]
+            : null;
+
+        _categoryCombo.Items.Clear();
+        _categoryCombo.Items.Add(UiStrings.T(UiLang, "AllCategories"));
+        foreach (string fname in _presentFmgs)
+        {
+            _categoryCombo.Items.Add($"{TextMetadata.GetFmgLabel(fname, UiLang)} ({fname})");
+        }
+
+        int targetIdx = 0;
+        if (prev is not null)
+        {
+            int idx = _presentFmgs.IndexOf(prev);
+            if (idx >= 0) targetIdx = idx + 1;
+        }
+        _categoryCombo.SelectedIndex = targetIdx;
+        _suppressComboEvents = false;
+    }
+
+    private string? GetOverride(string archive, string fmgName, int tid)
+    {
+        var map = _overrides.GetArchiveMap(archive);
+        if (map.TryGetValue(fmgName, out var idMap) && idMap.TryGetValue(tid.ToString(), out string? val))
+            return val;
+        return null;
+    }
+
+    private void SetOverride(string archive, string fmgName, int tid, string? newText)
+    {
+        var map = _overrides.GetArchiveMap(archive);
+        string tidStr = tid.ToString();
+        if (newText is null)
+        {
+            if (map.TryGetValue(fmgName, out var idMap))
+            {
+                idMap.Remove(tidStr);
+                if (idMap.Count == 0)
+                    map.Remove(fmgName);
+            }
+        }
+        else
+        {
+            if (!map.TryGetValue(fmgName, out var idMap))
+            {
+                idMap = new Dictionary<string, string>();
+                map[fmgName] = idMap;
+            }
+            idMap[tidStr] = newText;
+        }
+
+        if (_entryMap.TryGetValue((archive, fmgName, tid), out var rec))
+        {
+            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.Tid} {rec.LinkedName} {rec.OrigText} {newText ?? ""}");
+        }
+    }
+
+    private void UpdateEditedCounter()
+    {
+        _onlyEditedChk.Text = string.Format(UiStrings.T(UiLang, "OnlyEdited"), _overrides.CountAll());
+    }
+
+    private void ApplyFilter()
+    {
+        string q = TextMetadata.NormalizeSearch(_searchBox.Text);
+        string[] tokens = q.Length > 0 ? q.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+
+        string? targetFmg = _categoryCombo.SelectedIndex > 0 && _categoryCombo.SelectedIndex - 1 < _presentFmgs.Count
+            ? _presentFmgs[_categoryCombo.SelectedIndex - 1]
+            : null;
+
+        bool onlyEdited = _onlyEditedChk.Checked;
+        bool hideInfusions = _hideInfusionsChk.Checked;
+        bool hidePlaceholders = _hidePlaceholdersChk.Checked;
+
+        var matches = new List<EntryRecord>(Math.Min(_allEntries.Count, 2048));
+        foreach (var rec in _allEntries)
+        {
+            if (targetFmg is not null && !string.Equals(rec.FmgName, targetFmg, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            bool isEdited = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
+            if (onlyEdited && !isEdited)
+                continue;
+            if (hideInfusions && rec.IsInfusionDuplicate && !isEdited)
+                continue;
+            if (hidePlaceholders && rec.IsPlaceholder && !isEdited)
+                continue;
+
+            if (tokens.Length > 0)
+            {
+                bool allMatch = true;
+                foreach (string tok in tokens)
+                {
+                    if (!rec.SearchBlob.Contains(tok, StringComparison.Ordinal))
+                    {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                if (!allMatch)
+                    continue;
+            }
+            matches.Add(rec);
+        }
+
+        _filteredEntries = matches;
+        _listView.VirtualListSize = _filteredEntries.Count;
+        _listView.Invalidate();
+
+        _statusLbl.Text = string.Format(
+            UiStrings.T(UiLang, "StatusFormat"),
+            _filteredEntries.Count,
+            _allEntries.Count,
+            _overrides.CountAll(),
+            _loadedSourcesDesc);
+    }
+
+    private void OnRetrieveVirtualItem(object? sender, RetrieveVirtualItemEventArgs e)
+    {
+        if (e.ItemIndex < 0 || e.ItemIndex >= _filteredEntries.Count)
+            return;
+
+        EntryRecord rec = _filteredEntries[e.ItemIndex];
+        string? ov = GetOverride(rec.Archive, rec.FmgName, rec.Tid);
+        bool isEdited = ov is not null;
+        string displayTxt = (ov ?? rec.OrigText).Replace("\r\n", " ").Replace("\n", " ↵ ");
+        if (rec.InfusionCopyCount > 0)
+            displayTxt = $"[+{rec.InfusionCopyCount}] {displayTxt}";
+        if (displayTxt.Length > 220)
+            displayTxt = displayTxt[..220];
+
+        var item = new ListViewItem(isEdited ? "★" : "");
+        item.SubItems.Add(TextMetadata.GetFmgLabel(rec.FmgName, UiLang));
+        item.SubItems.Add(rec.Tid.ToString());
+        item.SubItems.Add(rec.LinkedName);
+        item.SubItems.Add(displayTxt);
+        if (isEdited)
+            item.ForeColor = DarkTheme.FgEdited;
+        e.Item = item;
+    }
+
+    private void OnListSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_listView.SelectedIndices.Count == 0)
+            return;
+        int idx = _listView.SelectedIndices[0];
+        if (idx < 0 || idx >= _filteredEntries.Count)
+            return;
+
+        var rec = _filteredEntries[idx];
+        if (rec.Key == _selectedKey)
+            return;
+        if (!ConfirmDiscardUnsaved())
+            return;
+        LoadEntryIntoEditor(rec.Key);
+    }
+
+    private void SelectEntryByKey((string Archive, string FmgName, int Tid) key)
+    {
+        if (key == _selectedKey)
+            return;
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        if (_entryMap.TryGetValue(key, out var rec))
+        {
+            int idx = _filteredEntries.IndexOf(rec);
+            if (idx >= 0)
+            {
+                _listView.SelectedIndices.Clear();
+                _listView.SelectedIndices.Add(idx);
+                _listView.EnsureVisible(idx);
+            }
+            LoadEntryIntoEditor(key);
+        }
+    }
+
+    private void LoadEntryIntoEditor((string Archive, string FmgName, int Tid) key)
+    {
+        if (!_entryMap.TryGetValue(key, out var rec))
+            return;
+        _selectedKey = key;
+
+        string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
+        if (!string.IsNullOrEmpty(rec.LinkedName))
+            title += $" — {rec.LinkedName}";
+        _headerLbl.Text = title;
+
+        _relatedPanel.Controls.Clear();
+        string? family = TextMetadata.GetFamilyForFmg(rec.FmgName);
+        if (family is not null && TextMetadata.PairedFamilies.TryGetValue(family, out var famInfo))
+        {
+            bool any = false;
+            foreach (var (tabFmg, enTab, ruTab) in famInfo.Tabs)
+            {
+                if (!_entryMap.TryGetValue((rec.Archive, tabFmg, rec.Tid), out var targetRec) && rec.Tid % 10000 != 0)
+                    _entryMap.TryGetValue((rec.Archive, tabFmg, (rec.Tid / 10000) * 10000), out targetRec);
+
+                if (targetRec is null)
+                    continue;
+                any = true;
+                var btn = new Button
+                {
+                    Text = UiLang == "ru" ? ruTab : enTab,
+                    AutoSize = true,
+                    Margin = new Padding(0, 0, 6, 0),
+                };
+                DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
+                var targetKey = targetRec.Key;
+                btn.Click += (_, _) => SelectEntryByKey(targetKey);
+                _relatedPanel.Controls.Add(btn);
+            }
+            _relatedPanel.Visible = any;
+        }
+        else
+        {
+            _relatedPanel.Visible = false;
+        }
+
+        _origBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+
+        string? saved = GetOverride(rec.Archive, rec.FmgName, rec.Tid);
+        string initVal = (saved ?? rec.OrigText).Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+
+        _suppressDirty = true;
+        _editBox.Text = initVal;
+        _suppressDirty = false;
+
+        _dirtyEditor = false;
+        _dirtyLbl.Text = saved is not null ? UiStrings.T(UiLang, "Saved") : "";
+        RefreshTagWarning();
+
+        _currentSiblings = _sameTextGroups.TryGetValue((rec.Archive, rec.FmgName, rec.OrigText), out var sibs)
+            ? new List<int>(sibs)
+            : new List<int> { rec.Tid };
+
+        int otherCount = _currentSiblings.Count - 1;
+        if (otherCount > 0)
+        {
+            _syncCopiesChk.Text = string.Format(UiStrings.T(UiLang, "SyncCopies"), otherCount);
+            bool sameWeaponGroup = rec.FmgName.StartsWith("Weapon", StringComparison.OrdinalIgnoreCase) &&
+                                   _currentSiblings.All(s => s / 10000 == rec.Tid / 10000);
+            _syncCopiesChk.Checked = sameWeaponGroup;
+            _syncCopiesChk.Visible = true;
+        }
+        else
+        {
+            _syncCopiesChk.Checked = false;
+            _syncCopiesChk.Visible = false;
+        }
+    }
+
+    private void OnEditBoxChanged(object? sender, EventArgs e)
+    {
+        if (_suppressDirty || _selectedKey is null)
+            return;
+        _dirtyEditor = true;
+        _dirtyLbl.Text = UiStrings.T(UiLang, "Unsaved");
+        RefreshTagWarning();
+    }
+
+    private void RefreshTagWarning()
+    {
+        if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+        {
+            _tagWarnLbl.Text = "";
+            return;
+        }
+
+        string cur = _editBox.Text.Replace("\r\n", "\n");
+        var origTags = TextMetadata.ExtractTags(rec.OrigText);
+        var curTags = TextMetadata.ExtractTags(cur);
+
+        var warnings = new List<string>();
+        var missing = origTags.Where(t => curTags.Count(c => c == t) < origTags.Count(o => o == t)).Distinct().Take(3).ToList();
+        if (missing.Count > 0)
+            warnings.Add(string.Format(UiStrings.T(UiLang, "TagMissingWarn"), string.Join(", ", missing)));
+
+        if (cur.Count(c => c == '<') != cur.Count(c => c == '>'))
+            warnings.Add(UiStrings.T(UiLang, "TagBracketWarn"));
+
+        _tagWarnLbl.Text = string.Join(" | ", warnings);
+    }
+
+    private void SaveCurrentEntry()
+    {
+        if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+            return;
+
+        string newVal = _editBox.Text.Replace("\r\n", "\n");
+        var targets = _syncCopiesChk.Checked && _currentSiblings.Count > 1
+            ? _currentSiblings
+            : new List<int> { rec.Tid };
+
+        foreach (int tid in targets)
+        {
+            string orig = _entryMap.TryGetValue((rec.Archive, rec.FmgName, tid), out var tr) ? tr.OrigText : rec.OrigText;
+            SetOverride(rec.Archive, rec.FmgName, tid, newVal == orig ? null : newVal);
+        }
+
+        ModProject.SaveOverrides(_cfg.Language, _overrides);
+        _dirtyEditor = false;
+        bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
+        _dirtyLbl.Text = editedNow ? UiStrings.T(UiLang, "Saved") : UiStrings.T(UiLang, "ResetDone");
+        UpdateEditedCounter();
+        _listView.Invalidate();
+    }
+
+    private void InsertOriginalToEdit()
+    {
+        if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+            return;
+        _editBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+    }
+
+    private void ResetCurrentEntry()
+    {
+        if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+            return;
+
+        var targets = _syncCopiesChk.Checked && _currentSiblings.Count > 1
+            ? _currentSiblings
+            : new List<int> { rec.Tid };
+
+        foreach (int tid in targets)
+            SetOverride(rec.Archive, rec.FmgName, tid, null);
+
+        ModProject.SaveOverrides(_cfg.Language, _overrides);
+
+        _suppressDirty = true;
+        _editBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        _suppressDirty = false;
+        _dirtyEditor = false;
+        _dirtyLbl.Text = "";
+        RefreshTagWarning();
+        UpdateEditedCounter();
+        _listView.Invalidate();
+    }
+
+    private bool ConfirmDiscardUnsaved()
+    {
+        if (!_dirtyEditor || _selectedKey is null)
+            return true;
+        DialogResult res = MessageBox.Show(
+            this,
+            UiStrings.T(UiLang, "UnsavedPrompt"),
+            UiStrings.T(UiLang, "UnsavedTitle"),
+            MessageBoxButtons.YesNoCancel,
+            MessageBoxIcon.Question);
+        if (res == DialogResult.Cancel)
+            return false;
+        if (res == DialogResult.Yes)
+            SaveCurrentEntry();
+        return true;
+    }
+
+    private void BuildMod()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        _statusLbl.Text = UiStrings.T(UiLang, "Building");
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle);
+            string outDir = Path.GetDirectoryName(results[0].OutputPath) ?? ModProject.ResolveOutputDir(_cfg);
+            var lines = new List<string> { string.Format(UiStrings.T(UiLang, "BuildSuccessHeader"), outDir) };
+            foreach (var r in results)
+            {
+                lines.Add($"• {Path.GetFileName(r.OutputPath)}: {r.AppliedCount} edit(s) [{r.SourceAlgo} -> {r.OutputAlgo}]");
+            }
+            _statusLbl.Text = outDir;
+            MessageBox.Show(this, string.Join(Environment.NewLine, lines), UiStrings.T(UiLang, "BuildSuccessTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            _statusLbl.Text = ex.Message;
+            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "BuildErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+        }
+    }
+
+    private void OpenOutputFolder()
+    {
+        string outDir = ModProject.ResolveOutputDir(_cfg);
+        Directory.CreateDirectory(outDir);
+        Process.Start(new ProcessStartInfo { FileName = outDir, UseShellExecute = true });
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (!ConfirmDiscardUnsaved())
+            e.Cancel = true;
+    }
+
+    private static void EnableDoubleBuffering(Control ctrl)
+    {
+        PropertyInfo? prop = typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic);
+        prop?.SetValue(ctrl, true);
+    }
+}
