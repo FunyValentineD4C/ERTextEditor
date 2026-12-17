@@ -8,7 +8,8 @@ Works directly with **Vanilla Elden Ring** (`Data0.bhd` / `Data0.bdt`) without n
 
 - **Direct Vanilla Archive Reading:** Automatically locates your Steam `ELDEN RING\Game` folder and reads `.msgbnd.dcx` directly from `Data0.bhd` / `Data0.bdt`.
 - **Mod Overlay Support:** Optionally point to a mod folder (such as Reforged's `mod` folder) to edit on top of that mod's strings.
-- **All 15 Game Languages + EN/RU Interface:** Switch between any Elden Ring text language at any time; each language saves its own lightweight `overrides_<lang>.json` patch file.
+- **All 15 Game Languages + 15 UI Languages:** Edit any Elden Ring text language (`engus`, `rusru`, `zhocn`, `zhotw`, `jpnjp`, `deude`, `frafr`, `itait`, `korkr`, `polpl`, `porbr`, `spaar`, `spaes`, `thath`, `araae`) with the editor UI automatically localized into all 15 languages. Each game language saves its own lightweight `overrides_<lang>.json` patch file.
+- **GitHub Auto-Update Check (Optional):** Checks GitHub Releases for new versions (verifying `SHA256SUMS.txt`) and updates in place while preserving your `config.json` and `overrides_*.json` edits (can be toggled off in *Settings...*).
 - **Fast Search & Linked Items:** Instant search across 120,000+ entries by word, item name, or numeric ID. Searching `"Rivers"` or `"реки"` shows both `WeaponName` and `WeaponCaption`, with 1-click tabs (`Name` / `Info` / `Caption`) and optional sync across weapon infusion duplicates.
 - **Patch-Safe Workflow:** Your edits live in `overrides_<lang>.json` (only your changed IDs). After a game update, just click **Build Mod** to rebuild clean `.msgbnd.dcx` files over the new patch.
 - **DCX_KRAK & ZSTD Output:** Packages output with `DCX_KRAK` using your own local `oo2core_6_win64.dll` (fully compatible with ModEngine 2/3 and `upgrader.dll`), with automatic `DCX_ZSTD` fallback.

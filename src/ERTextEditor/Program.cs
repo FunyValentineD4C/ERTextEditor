@@ -11,6 +11,19 @@ internal static class Program
         if (args.Length > 0 && args[0] == "--self-test")
             return RunSelfTest(args);
 
+        if (args.Length >= 3 && args[0] == "--apply-update" && int.TryParse(args[1], out int parentPid))
+            return UpdateService.ApplyUpdateMode(parentPid, args[2]);
+
+        if (args.Length >= 2 && args[0] == "--cleanup-update")
+        {
+            string tempDir = args[1];
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(500);
+                UpdateService.TryCleanupTempUpdate(tempDir);
+            });
+        }
+
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
         return 0;
@@ -40,6 +53,31 @@ internal static class Program
         Console.WriteLine($"Available vanilla languages ({langs.Count}): {string.Join(", ", langs)}");
         if (langs.Count < 10)
             throw new InvalidOperationException("Expected at least 10 vanilla languages in Data0.bhd.");
+
+        // 0. Validate all 15 embedded UI localizations & UpdateService version parsing
+        if (Localization.Locales.Count != 15)
+            throw new InvalidDataException($"Expected 15 UI locales, found {Localization.Locales.Count}.");
+        var enLoc = Localization.GetRawLocale("en") ?? throw new InvalidDataException("Missing en locale.");
+        foreach (var locInfo in Localization.Locales)
+        {
+            var loc = Localization.GetRawLocale(locInfo.Code) ?? throw new InvalidDataException($"Missing {locInfo.Code}");
+            foreach (string k in enLoc.Ui.Keys)
+                if (!loc.Ui.ContainsKey(k))
+                    throw new InvalidDataException($"Locale '{locInfo.Code}' missing ui key '{k}'.");
+            foreach (string k in enLoc.Fmg.Keys)
+                if (!loc.Fmg.ContainsKey(k))
+                    throw new InvalidDataException($"Locale '{locInfo.Code}' missing fmg key '{k}'.");
+            foreach (string k in enLoc.Tabs.Keys)
+                if (!loc.Tabs.ContainsKey(k))
+                    throw new InvalidDataException($"Locale '{locInfo.Code}' missing tab key '{k}'.");
+        }
+        if (!UpdateService.IsVersionNewer("v1.1.0", new Version(1, 0, 2)))
+            throw new InvalidOperationException("IsVersionNewer failed on v1.1.0 > 1.0.2");
+        if (UpdateService.IsVersionNewer("1.0.2", new Version(1, 1, 0)))
+            throw new InvalidOperationException("IsVersionNewer failed on 1.0.2 <= 1.1.0");
+        if (!UpdateService.IsVersionNewer("v1.1.1", new Version(1, 1, 0)))
+            throw new InvalidOperationException("IsVersionNewer failed on v1.1.1 > 1.1.0");
+        Console.WriteLine($"Validated {Localization.Locales.Count} embedded UI locales and UpdateService version checks.");
 
         // 1. Verify direct Vanilla BHD5/BDT reading across multiple scripts (RU, EN, ZH, JP)
         var expectedRivers = new Dictionary<string, string>

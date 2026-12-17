@@ -23,6 +23,9 @@ public sealed class AppConfig
 
     [JsonPropertyName("compression")]
     public string Compression { get; set; } = "krak";
+
+    [JsonPropertyName("check_updates_on_startup")]
+    public bool CheckUpdatesOnStartup { get; set; } = true;
 }
 
 public sealed class OverridesDocument
@@ -81,20 +84,22 @@ public static class ModProject
             {
                 var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), JsonOptions);
                 if (cfg is not null)
+                {
+                    cfg.UiLanguage = Localization.NormalizeLocaleCode(cfg.UiLanguage);
                     return cfg;
+                }
             }
             catch
             {
             }
         }
 
+        (string uiLang, string gameLang) = Localization.DetectSystemLocale();
         var fresh = new AppConfig
         {
             GameDir = GameLocator.FindGameDirectory() ?? "",
-            Language = DetectDefaultGameLang(),
-            UiLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ru", StringComparison.OrdinalIgnoreCase)
-                ? "ru"
-                : "en",
+            Language = gameLang,
+            UiLanguage = uiLang,
         };
         return fresh;
     }
@@ -221,13 +226,6 @@ public static class ModProject
         }
 
         return summaries;
-    }
-
-    private static string DetectDefaultGameLang()
-    {
-        return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ru", StringComparison.OrdinalIgnoreCase)
-            ? "rusru"
-            : "engus";
     }
 
     private static void WriteAtomicText(string path, string content)

@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ERTextEditor</AssemblyName>
     <RootNamespace>ERTextEditor</RootNamespace>
-    <Version>1.0.2</Version>
+    <Version>1.1.0</Version>
     <Authors>ERTextEditor Contributors</Authors>
     <Description>Universal Elden Ring text and meme mod editor for all 15 supported languages.</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -17,6 +17,10 @@
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\*.json" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.4" />

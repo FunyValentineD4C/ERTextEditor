@@ -38,6 +38,8 @@ public sealed class MainForm : Form
     private bool _suppressDirty;
     private bool _suppressComboEvents;
     private bool _isLoading;
+    private bool _isUpdating;
+    private bool _startupUpdateChecked;
 
     // UI Controls
     private readonly Label _searchLbl = new();
@@ -47,12 +49,13 @@ public sealed class MainForm : Form
     private readonly ComboBox _gameLangCombo = new();
     private readonly Label _catLbl = new();
     private readonly ComboBox _categoryCombo = new();
-    private readonly Button _uiLangBtn = new();
+    private readonly ComboBox _uiLangCombo = new();
     private readonly CheckBox _onlyEditedChk = new();
     private readonly CheckBox _hideInfusionsChk = new();
     private readonly CheckBox _hidePlaceholdersChk = new();
     private readonly Button _buildBtn = new();
     private readonly Button _openOutBtn = new();
+    private readonly Button _checkUpdatesBtn = new();
     private readonly Button _settingsBtn = new();
 
     private readonly ListView _listView = new();
@@ -96,7 +99,15 @@ public sealed class MainForm : Form
         BuildLayout();
         ApplyUiLanguage();
 
-        Shown += async (_, _) => await ReloadArchivesAsync();
+        Shown += async (_, _) =>
+        {
+            await ReloadArchivesAsync();
+            if (_cfg.CheckUpdatesOnStartup && !_startupUpdateChecked)
+            {
+                _startupUpdateChecked = true;
+                _ = CheckForUpdatesAsync(silentIfUpToDate: true);
+            }
+        };
         FormClosing += OnFormClosing;
     }
 
@@ -125,8 +136,8 @@ public sealed class MainForm : Form
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Lang lbl
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); // Lang combo
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Cat lbl
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 240)); // Cat combo
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // UI lang toggle
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230)); // Cat combo
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148)); // UI lang combo
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Settings
 
         _searchLbl.AutoSize = true;
@@ -169,17 +180,26 @@ public sealed class MainForm : Form
         DarkTheme.StyleCombo(_categoryCombo);
         _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
 
-        _uiLangBtn.AutoSize = true;
-        _uiLangBtn.Margin = new Padding(0, 2, 6, 0);
-        DarkTheme.StyleButton(_uiLangBtn);
-        _uiLangBtn.Click += (_, _) =>
+        _uiLangCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _uiLangCombo.Dock = DockStyle.Fill;
+        _uiLangCombo.Margin = new Padding(0, 3, 8, 0);
+        DarkTheme.StyleCombo(_uiLangCombo);
+        foreach (var loc in Localization.Locales)
+            _uiLangCombo.Items.Add(loc.Name);
+        _uiLangCombo.SelectedIndexChanged += (_, _) =>
         {
-            _cfg.UiLanguage = _cfg.UiLanguage == "ru" ? "en" : "ru";
+            if (_suppressComboEvents || _uiLangCombo.SelectedIndex < 0)
+                return;
+            string newUiLang = Localization.Locales[_uiLangCombo.SelectedIndex].Code;
+            if (string.Equals(newUiLang, _cfg.UiLanguage, StringComparison.OrdinalIgnoreCase))
+                return;
+            _cfg.UiLanguage = newUiLang;
             ModProject.SaveConfig(_cfg);
             ApplyUiLanguage();
         };
 
         _settingsBtn.AutoSize = true;
+        _settingsBtn.UseMnemonic = false;
         _settingsBtn.Margin = new Padding(0, 2, 0, 0);
         DarkTheme.StyleButton(_settingsBtn);
         _settingsBtn.Click += async (_, _) =>
@@ -197,7 +217,7 @@ public sealed class MainForm : Form
         row1.Controls.Add(_gameLangCombo, 4, 0);
         row1.Controls.Add(_catLbl, 5, 0);
         row1.Controls.Add(_categoryCombo, 6, 0);
-        row1.Controls.Add(_uiLangBtn, 7, 0);
+        row1.Controls.Add(_uiLangCombo, 7, 0);
         row1.Controls.Add(_settingsBtn, 8, 0);
 
         var row2 = new Panel { Dock = DockStyle.Bottom, Height = 32 };
@@ -232,16 +252,25 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.RightToLeft,
         };
         _openOutBtn.AutoSize = true;
+        _openOutBtn.UseMnemonic = false;
         _openOutBtn.Margin = new Padding(6, 2, 0, 0);
         DarkTheme.StyleButton(_openOutBtn);
         _openOutBtn.Click += (_, _) => OpenOutputFolder();
 
+        _checkUpdatesBtn.AutoSize = true;
+        _checkUpdatesBtn.UseMnemonic = false;
+        _checkUpdatesBtn.Margin = new Padding(6, 2, 0, 0);
+        DarkTheme.StyleButton(_checkUpdatesBtn);
+        _checkUpdatesBtn.Click += async (_, _) => await CheckForUpdatesAsync(silentIfUpToDate: false);
+
         _buildBtn.AutoSize = true;
+        _buildBtn.UseMnemonic = false;
         _buildBtn.Margin = new Padding(0, 2, 0, 0);
         DarkTheme.StyleButton(_buildBtn, accent: true);
         _buildBtn.Click += (_, _) => BuildMod();
 
         actFlow.Controls.Add(_openOutBtn);
+        actFlow.Controls.Add(_checkUpdatesBtn);
         actFlow.Controls.Add(_buildBtn);
 
         row2.Controls.Add(chkFlow);
@@ -404,6 +433,7 @@ public sealed class MainForm : Form
         Controls.Add(statusBar);
 
         SelectGameLangInCombo(_cfg.Language);
+        SelectUiLangInCombo(_cfg.UiLanguage);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -429,16 +459,16 @@ public sealed class MainForm : Form
 
     private void ApplyUiLanguage()
     {
-        Text = UiStrings.T(UiLang, "AppTitle");
+        Text = $"{UiStrings.T(UiLang, "AppTitle")} v{UpdateService.CurrentVersionString}";
         _searchLbl.Text = UiStrings.T(UiLang, "Search");
         _clearSearchBtn.Text = UiStrings.T(UiLang, "Clear");
         _langLbl.Text = UiStrings.T(UiLang, "GameLang");
         _catLbl.Text = UiStrings.T(UiLang, "Category");
-        _uiLangBtn.Text = UiLang == "ru" ? "UI: RU" : "UI: EN";
         _hideInfusionsChk.Text = UiStrings.T(UiLang, "HideInfusions");
         _hidePlaceholdersChk.Text = UiStrings.T(UiLang, "HidePlaceholders");
         _buildBtn.Text = UiStrings.T(UiLang, "BuildMod");
         _openOutBtn.Text = UiStrings.T(UiLang, "OpenOutput");
+        _checkUpdatesBtn.Text = UiStrings.T(UiLang, "CheckUpdates");
         _settingsBtn.Text = UiStrings.T(UiLang, "Settings");
 
         _listView.Columns[0].Text = UiStrings.T(UiLang, "ColEdited");
@@ -452,12 +482,59 @@ public sealed class MainForm : Form
         _saveBtn.Text = UiStrings.T(UiLang, "SaveBtn");
         _insertOrigBtn.Text = UiStrings.T(UiLang, "InsertOrigBtn");
         _resetBtn.Text = UiStrings.T(UiLang, "ResetBtn");
-        if (_selectedKey is null)
-            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
 
+        SelectUiLangInCombo(UiLang);
         RefreshCategoryCombo();
         UpdateEditedCounter();
+
+        if (_selectedKey is null)
+        {
+            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+        }
+        else if (_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+        {
+            string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
+            if (!string.IsNullOrEmpty(rec.LinkedName))
+                title += $" — {rec.LinkedName}";
+            _headerLbl.Text = title;
+            RefreshRelatedTabs(rec);
+            if (_currentSiblings.Count > 1)
+                _syncCopiesChk.Text = string.Format(UiStrings.T(UiLang, "SyncCopies"), _currentSiblings.Count - 1);
+            if (_dirtyEditor)
+                _dirtyLbl.Text = UiStrings.T(UiLang, "Unsaved");
+            else if (GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null)
+                _dirtyLbl.Text = UiStrings.T(UiLang, "Saved");
+            RefreshTagWarning();
+        }
+
+        if (_allEntries.Count > 0)
+        {
+            _statusLbl.Text = string.Format(
+                UiStrings.T(UiLang, "StatusFormat"),
+                _filteredEntries.Count,
+                _allEntries.Count,
+                _overrides.CountAll(),
+                _loadedSourcesDesc);
+        }
+
         _listView.Invalidate();
+    }
+
+    private void SelectUiLangInCombo(string uiCode)
+    {
+        _suppressComboEvents = true;
+        int idx = 0;
+        for (int i = 0; i < Localization.Locales.Count; i++)
+        {
+            if (string.Equals(Localization.Locales[i].Code, uiCode, StringComparison.OrdinalIgnoreCase))
+            {
+                idx = i;
+                break;
+            }
+        }
+        if (_uiLangCombo.Items.Count > 0)
+            _uiLangCombo.SelectedIndex = idx;
+        _suppressComboEvents = false;
     }
 
     private void SelectGameLangInCombo(string langCode)
@@ -880,37 +957,7 @@ public sealed class MainForm : Form
         if (!string.IsNullOrEmpty(rec.LinkedName))
             title += $" — {rec.LinkedName}";
         _headerLbl.Text = title;
-
-        _relatedPanel.Controls.Clear();
-        string? family = TextMetadata.GetFamilyForFmg(rec.FmgName);
-        if (family is not null && TextMetadata.PairedFamilies.TryGetValue(family, out var famInfo))
-        {
-            bool any = false;
-            foreach (var (tabFmg, enTab, ruTab) in famInfo.Tabs)
-            {
-                if (!_entryMap.TryGetValue((rec.Archive, tabFmg, rec.Tid), out var targetRec) && rec.Tid % 10000 != 0)
-                    _entryMap.TryGetValue((rec.Archive, tabFmg, (rec.Tid / 10000) * 10000), out targetRec);
-
-                if (targetRec is null)
-                    continue;
-                any = true;
-                var btn = new Button
-                {
-                    Text = UiLang == "ru" ? ruTab : enTab,
-                    AutoSize = true,
-                    Margin = new Padding(0, 0, 6, 0),
-                };
-                DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
-                var targetKey = targetRec.Key;
-                btn.Click += (_, _) => SelectEntryByKey(targetKey);
-                _relatedPanel.Controls.Add(btn);
-            }
-            _relatedPanel.Visible = any;
-        }
-        else
-        {
-            _relatedPanel.Visible = false;
-        }
+        RefreshRelatedTabs(rec);
 
         _origBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
 
@@ -942,6 +989,41 @@ public sealed class MainForm : Form
         {
             _syncCopiesChk.Checked = false;
             _syncCopiesChk.Visible = false;
+        }
+    }
+
+    private void RefreshRelatedTabs(EntryRecord rec)
+    {
+        _relatedPanel.Controls.Clear();
+        string? family = TextMetadata.GetFamilyForFmg(rec.FmgName);
+        if (family is not null && TextMetadata.PairedFamilies.TryGetValue(family, out var famInfo))
+        {
+            bool any = false;
+            foreach (var (tabFmg, tabKey) in famInfo.Tabs)
+            {
+                if (!_entryMap.TryGetValue((rec.Archive, tabFmg, rec.Tid), out var targetRec) && rec.Tid % 10000 != 0)
+                    _entryMap.TryGetValue((rec.Archive, tabFmg, (rec.Tid / 10000) * 10000), out targetRec);
+
+                if (targetRec is null)
+                    continue;
+                any = true;
+                var btn = new Button
+                {
+                    Text = UiStrings.GetTabLabel(tabKey, UiLang),
+                    UseMnemonic = false,
+                    AutoSize = true,
+                    Margin = new Padding(0, 0, 6, 0),
+                };
+                DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
+                var targetKey = targetRec.Key;
+                btn.Click += (_, _) => SelectEntryByKey(targetKey);
+                _relatedPanel.Controls.Add(btn);
+            }
+            _relatedPanel.Visible = any;
+        }
+        else
+        {
+            _relatedPanel.Visible = false;
         }
     }
 
@@ -1086,8 +1168,98 @@ public sealed class MainForm : Form
         Process.Start(new ProcessStartInfo { FileName = outDir, UseShellExecute = true });
     }
 
+    private async Task CheckForUpdatesAsync(bool silentIfUpToDate)
+    {
+        if (_isUpdating)
+            return;
+
+        _checkUpdatesBtn.Enabled = false;
+        try
+        {
+            UpdateInfo? info = await UpdateService.CheckLatestReleaseAsync();
+            if (IsDisposed || !IsHandleCreated)
+                return;
+
+            if (info is null || !UpdateService.IsVersionNewer(info.TagName, UpdateService.CurrentVersion))
+            {
+                if (!silentIfUpToDate)
+                {
+                    MessageBox.Show(
+                        this,
+                        string.Format(UiStrings.T(UiLang, "UpdateUpToDateMsg"), UpdateService.CurrentVersionString),
+                        UiStrings.T(UiLang, "UpdateUpToDateTitle"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                return;
+            }
+
+            string notes = (info.ReleaseNotes ?? "").Trim();
+            if (notes.Length > 400)
+                notes = notes[..400] + "...";
+
+            string prompt = string.Format(
+                UiStrings.T(UiLang, "UpdateAvailablePrompt"),
+                UpdateService.CurrentVersionString,
+                info.TagName,
+                notes);
+
+            DialogResult answer = MessageBox.Show(
+                this,
+                prompt,
+                UiStrings.T(UiLang, "UpdateAvailableTitle"),
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+
+            if (answer != DialogResult.Yes)
+                return;
+            if (!ConfirmDiscardUnsaved())
+                return;
+
+            _isUpdating = true;
+            _buildBtn.Enabled = false;
+            _settingsBtn.Enabled = false;
+            Cursor = Cursors.WaitCursor;
+            _statusLbl.Text = UiStrings.T(UiLang, "UpdatingStatus");
+
+            var progress = new Progress<string>(msg =>
+            {
+                if (!IsDisposed)
+                    _statusLbl.Text = msg;
+            });
+
+            await UpdateService.DownloadAndLaunchUpdaterAsync(info, UiLang, progress);
+            Application.Exit();
+        }
+        catch (Exception ex)
+        {
+            _isUpdating = false;
+            if (!silentIfUpToDate && !IsDisposed)
+            {
+                MessageBox.Show(
+                    this,
+                    ex.Message,
+                    UiStrings.T(UiLang, "UpdateErrorTitle"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            if (!IsDisposed && !_isUpdating)
+            {
+                _checkUpdatesBtn.Enabled = true;
+                _buildBtn.Enabled = true;
+                _settingsBtn.Enabled = true;
+                Cursor = Cursors.Default;
+            }
+        }
+    }
+
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
+        if (_isUpdating)
+            return;
         if (!ConfirmDiscardUnsaved())
             e.Cancel = true;
     }

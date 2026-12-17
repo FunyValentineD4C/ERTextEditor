@@ -11,6 +11,7 @@ public sealed class SettingsDialog : Form
     private readonly TextBox _modDirBox = new();
     private readonly TextBox _outputDirBox = new();
     private readonly ComboBox _compCombo = new();
+    private readonly CheckBox _checkUpdatesChk = new();
 
     public SettingsDialog(AppConfig cfg)
     {
@@ -19,8 +20,8 @@ public sealed class SettingsDialog : Form
 
         Text = UiStrings.T(_uiLang, "SettingsTitle");
         Width = 1020;
-        Height = 360;
-        MinimumSize = new Size(860, 340);
+        Height = 400;
+        MinimumSize = new Size(860, 380);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -40,7 +41,7 @@ public sealed class SettingsDialog : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(16),
             ColumnCount = 4,
-            RowCount = 7,
+            RowCount = 8,
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -64,6 +65,7 @@ public sealed class SettingsDialog : Form
         var compLbl = new Label
         {
             Text = UiStrings.T(_uiLang, "CompressionLbl"),
+            UseMnemonic = false,
             AutoSize = true,
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 8, 10, 8),
@@ -80,14 +82,23 @@ public sealed class SettingsDialog : Form
         layout.Controls.Add(_compCombo, 1, 3);
         layout.SetColumnSpan(_compCombo, 3);
 
+        _checkUpdatesChk.Text = UiStrings.T(_uiLang, "CheckUpdatesStartup");
+        _checkUpdatesChk.UseMnemonic = false;
+        _checkUpdatesChk.AutoSize = true;
+        _checkUpdatesChk.Checked = _cfg.CheckUpdatesOnStartup;
+        _checkUpdatesChk.Margin = new Padding(0, 8, 0, 4);
+        layout.Controls.Add(_checkUpdatesChk, 0, 4);
+        layout.SetColumnSpan(_checkUpdatesChk, 4);
+
         var hintLbl = new Label
         {
             Text = UiStrings.T(_uiLang, "SettingsHint"),
+            UseMnemonic = false,
             ForeColor = DarkTheme.FgMuted,
             AutoSize = true,
-            Margin = new Padding(0, 12, 0, 8),
+            Margin = new Padding(0, 8, 0, 8),
         };
-        layout.Controls.Add(hintLbl, 0, 4);
+        layout.Controls.Add(hintLbl, 0, 5);
         layout.SetColumnSpan(hintLbl, 4);
 
         var btnPanel = new FlowLayoutPanel
@@ -102,13 +113,13 @@ public sealed class SettingsDialog : Form
         DarkTheme.StyleButton(saveBtn, accent: true);
         saveBtn.Click += OnSaveClicked;
 
-        var cancelBtn = new Button { Text = UiStrings.T(_uiLang, "Cancel"), AutoSize = true, Padding = new Padding(10, 4, 10, 4) };
+        var cancelBtn = new Button { Text = UiStrings.T(_uiLang, "Cancel"), UseMnemonic = false, AutoSize = true, Padding = new Padding(10, 4, 10, 4) };
         DarkTheme.StyleButton(cancelBtn);
         cancelBtn.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
 
         btnPanel.Controls.Add(saveBtn);
         btnPanel.Controls.Add(cancelBtn);
-        layout.Controls.Add(btnPanel, 0, 6);
+        layout.Controls.Add(btnPanel, 0, 7);
         layout.SetColumnSpan(btnPanel, 4);
 
         Controls.Add(layout);
@@ -119,6 +130,7 @@ public sealed class SettingsDialog : Form
         var lbl = new Label
         {
             Text = UiStrings.T(_uiLang, labelKey),
+            UseMnemonic = false,
             AutoSize = true,
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 8, 10, 8),
@@ -127,7 +139,7 @@ public sealed class SettingsDialog : Form
         box.Margin = new Padding(0, 6, 6, 6);
         DarkTheme.StyleTextBox(box);
 
-        var browseBtn = new Button { Text = UiStrings.T(_uiLang, "Browse"), AutoSize = true, Margin = new Padding(0, 4, 6, 4) };
+        var browseBtn = new Button { Text = UiStrings.T(_uiLang, "Browse"), UseMnemonic = false, AutoSize = true, Margin = new Padding(0, 4, 6, 4) };
         DarkTheme.StyleButton(browseBtn);
         browseBtn.Click += (_, _) =>
         {
@@ -138,7 +150,7 @@ public sealed class SettingsDialog : Form
                 box.Text = dlg.SelectedPath;
         };
 
-        var auxBtn = new Button { Text = auxBtnText, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+        var auxBtn = new Button { Text = auxBtnText, UseMnemonic = false, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
         DarkTheme.StyleButton(auxBtn);
         auxBtn.Click += (_, _) => auxAction();
 
@@ -154,6 +166,7 @@ public sealed class SettingsDialog : Form
         _cfg.ModOverlayDir = _modDirBox.Text.Trim();
         _cfg.OutputDir = string.IsNullOrWhiteSpace(_outputDirBox.Text) ? "build" : _outputDirBox.Text.Trim();
         _cfg.Compression = _compCombo.SelectedIndex == 1 ? "zstd" : "krak";
+        _cfg.CheckUpdatesOnStartup = _checkUpdatesChk.Checked;
         ModProject.SaveConfig(_cfg);
         DialogResult = DialogResult.OK;
         Close();
