@@ -39,6 +39,8 @@
     "StatusFormat": "Trouvés : {0:N0} | Total : {1:N0} | Modifiés : {2} | Sources : {3}",
     "UnsavedTitle": "Modifications non enregistrées",
     "UnsavedPrompt": "L'entrée actuelle contient des modifications non enregistrées. Enregistrer avant de continuer ?",
+    "UnbuiltTitle": "Mod pas encore compilé",
+    "UnbuiltPrompt": "Vous avez enregistré des modifications, mais n'avez pas encore cliqué sur « Compiler le mod » — sans compilation, elles n'apparaîtront pas en jeu.\n\nCompiler le mod avant de continuer ?",
     "BuildSuccessTitle": "Compilation terminée",
     "BuildSuccessHeader": "Terminé ! Fichiers enregistrés dans :\n{0}\n",
     "LoadErrorTitle": "Erreur de chargement d'archive",

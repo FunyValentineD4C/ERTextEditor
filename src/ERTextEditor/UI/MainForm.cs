@@ -40,6 +40,7 @@ public sealed class MainForm : Form
     private bool _isLoading;
     private bool _isUpdating;
     private bool _startupUpdateChecked;
+    private bool _hasUnbuiltChanges;
 
     // UI Controls
     private readonly Label _searchLbl = new();
@@ -119,7 +120,7 @@ public sealed class MainForm : Form
         var topContainer = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 76,
+            Height = 82,
             Padding = new Padding(10, 8, 10, 4),
             BackColor = DarkTheme.BgMain,
         };
@@ -220,11 +221,13 @@ public sealed class MainForm : Form
         row1.Controls.Add(_uiLangCombo, 7, 0);
         row1.Controls.Add(_settingsBtn, 8, 0);
 
-        var row2 = new Panel { Dock = DockStyle.Bottom, Height = 32 };
+        var row2 = new Panel { Dock = DockStyle.Bottom, Height = 36 };
         var chkFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
             Padding = new Padding(0, 4, 0, 0),
         };
         _onlyEditedChk.AutoSize = true;
@@ -249,6 +252,8 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
             FlowDirection = FlowDirection.RightToLeft,
         };
         _openOutBtn.AutoSize = true;
@@ -384,24 +389,34 @@ public sealed class MainForm : Form
         _syncCopiesChk.Margin = new Padding(0, 6, 0, 4);
         _syncCopiesChk.Visible = false;
 
-        var btnPanel = new Panel { Dock = DockStyle.Fill, Height = 34, Margin = new Padding(0, 6, 0, 0) };
+        var btnPanel = new Panel { Dock = DockStyle.Fill, Height = 36, Margin = new Padding(0, 6, 0, 0) };
+        var leftBtns = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+        };
+
         _saveBtn.AutoSize = true;
-        _saveBtn.Dock = DockStyle.Left;
+        _saveBtn.Margin = new Padding(0, 0, 8, 0);
         DarkTheme.StyleButton(_saveBtn, accent: true);
         _saveBtn.Click += (_, _) => SaveCurrentEntry();
 
         _insertOrigBtn.AutoSize = true;
-        _insertOrigBtn.Location = new Point(185, 0);
+        _insertOrigBtn.Margin = new Padding(0);
         DarkTheme.StyleButton(_insertOrigBtn);
         _insertOrigBtn.Click += (_, _) => InsertOriginalToEdit();
+
+        leftBtns.Controls.Add(_saveBtn);
+        leftBtns.Controls.Add(_insertOrigBtn);
 
         _resetBtn.AutoSize = true;
         _resetBtn.Dock = DockStyle.Right;
         DarkTheme.StyleButton(_resetBtn);
         _resetBtn.Click += (_, _) => ResetCurrentEntry();
 
-        btnPanel.Controls.Add(_insertOrigBtn);
-        btnPanel.Controls.Add(_saveBtn);
+        btnPanel.Controls.Add(leftBtns);
         btnPanel.Controls.Add(_resetBtn);
 
         right.Controls.Add(_headerLbl, 0, 0);
@@ -466,7 +481,7 @@ public sealed class MainForm : Form
         _catLbl.Text = UiStrings.T(UiLang, "Category");
         _hideInfusionsChk.Text = UiStrings.T(UiLang, "HideInfusions");
         _hidePlaceholdersChk.Text = UiStrings.T(UiLang, "HidePlaceholders");
-        _buildBtn.Text = UiStrings.T(UiLang, "BuildMod");
+        UpdateBuildButtonText();
         _openOutBtn.Text = UiStrings.T(UiLang, "OpenOutput");
         _checkUpdatesBtn.Text = UiStrings.T(UiLang, "CheckUpdates");
         _settingsBtn.Text = UiStrings.T(UiLang, "Settings");
@@ -561,7 +576,7 @@ public sealed class MainForm : Form
         if (string.Equals(newLang, _cfg.Language, StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!ConfirmDiscardUnsaved())
+        if (!ConfirmDiscardUnsaved() || !ConfirmUnbuiltChanges())
         {
             SelectGameLangInCombo(_cfg.Language);
             return;
@@ -1077,6 +1092,8 @@ public sealed class MainForm : Form
 
         ModProject.SaveOverrides(_cfg.Language, _overrides);
         _dirtyEditor = false;
+        _hasUnbuiltChanges = true;
+        UpdateBuildButtonText();
         bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
         _dirtyLbl.Text = editedNow ? UiStrings.T(UiLang, "Saved") : UiStrings.T(UiLang, "ResetDone");
         UpdateEditedCounter();
@@ -1108,6 +1125,8 @@ public sealed class MainForm : Form
         _editBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
         _suppressDirty = false;
         _dirtyEditor = false;
+        _hasUnbuiltChanges = true;
+        UpdateBuildButtonText();
         _dirtyLbl.Text = "";
         RefreshTagWarning();
         UpdateEditedCounter();
@@ -1131,16 +1150,46 @@ public sealed class MainForm : Form
         return true;
     }
 
-    private void BuildMod()
+    private void UpdateBuildButtonText()
+    {
+        string baseText = UiStrings.T(UiLang, "BuildMod");
+        _buildBtn.Text = _hasUnbuiltChanges ? $"● {baseText}" : baseText;
+    }
+
+    private bool ConfirmUnbuiltChanges()
+    {
+        if (!_hasUnbuiltChanges)
+            return true;
+
+        DialogResult res = MessageBox.Show(
+            this,
+            UiStrings.T(UiLang, "UnbuiltPrompt"),
+            UiStrings.T(UiLang, "UnbuiltTitle"),
+            MessageBoxButtons.YesNoCancel,
+            MessageBoxIcon.Question);
+
+        if (res == DialogResult.Cancel)
+            return false;
+        if (res == DialogResult.Yes)
+            return BuildMod();
+
+        _hasUnbuiltChanges = false;
+        UpdateBuildButtonText();
+        return true;
+    }
+
+    private bool BuildMod()
     {
         if (!ConfirmDiscardUnsaved())
-            return;
+            return false;
 
         _statusLbl.Text = UiStrings.T(UiLang, "Building");
         Cursor = Cursors.WaitCursor;
         try
         {
             var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle);
+            _hasUnbuiltChanges = false;
+            UpdateBuildButtonText();
             string outDir = Path.GetDirectoryName(results[0].OutputPath) ?? ModProject.ResolveOutputDir(_cfg);
             var lines = new List<string> { string.Format(UiStrings.T(UiLang, "BuildSuccessHeader"), outDir) };
             foreach (var r in results)
@@ -1149,11 +1198,13 @@ public sealed class MainForm : Form
             }
             _statusLbl.Text = outDir;
             MessageBox.Show(this, string.Join(Environment.NewLine, lines), UiStrings.T(UiLang, "BuildSuccessTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
         }
         catch (Exception ex)
         {
             _statusLbl.Text = ex.Message;
             MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "BuildErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
         }
         finally
         {
@@ -1260,7 +1311,7 @@ public sealed class MainForm : Form
     {
         if (_isUpdating)
             return;
-        if (!ConfirmDiscardUnsaved())
+        if (!ConfirmDiscardUnsaved() || !ConfirmUnbuiltChanges())
             e.Cancel = true;
     }
 

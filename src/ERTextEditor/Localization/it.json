@@ -39,6 +39,8 @@
     "StatusFormat": "Trovati: {0:N0} | Totale: {1:N0} | Modifiche: {2} | Fonti: {3}",
     "UnsavedTitle": "Modifiche non salvate",
     "UnsavedPrompt": "Ci sono modifiche non salvate nella voce corrente. Salvare prima di continuare?",
+    "UnbuiltTitle": "Mod non ancora compilata",
+    "UnbuiltPrompt": "Hai salvato le modifiche, ma non hai ancora cliccato su \"Crea Mod\" — senza compilazione, le modifiche non appariranno nel gioco.\n\nCompilare la mod prima di continuare?",
     "BuildSuccessTitle": "Creazione completata",
     "BuildSuccessHeader": "Fatto! File salvati in:\n{0}\n",
     "LoadErrorTitle": "Errore caricamento archivio",

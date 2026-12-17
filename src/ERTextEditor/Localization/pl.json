@@ -39,6 +39,8 @@
     "StatusFormat": "Dopasowano: {0:N0} | Łącznie: {1:N0} | Zmiany: {2} | Źródła: {3}",
     "UnsavedTitle": "Niezapisane zmiany",
     "UnsavedPrompt": "Bieżący wpis ma niezapisane zmiany. Zapisać przed przejściem dalej?",
+    "UnbuiltTitle": "Mod nie został jeszcze zbudowany",
+    "UnbuiltPrompt": "Zapisano zmiany, ale nie kliknięto jeszcze \"Zbuduj mod\" — bez zbudowania zmiany nie pojawią się w grze.\n\nZbudować mod przed kontynuowaniem?",
     "BuildSuccessTitle": "Budowanie zakończone",
     "BuildSuccessHeader": "Gotowe! Pliki zapisano w:\n{0}\n",
     "LoadErrorTitle": "Błąd wczytywania archiwum",

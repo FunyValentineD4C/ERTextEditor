@@ -39,6 +39,8 @@
     "StatusFormat": "Coincidencias: {0:N0} | Total: {1:N0} | Editados: {2} | Fuentes: {3}",
     "UnsavedTitle": "Cambios sin guardar",
     "UnsavedPrompt": "Hay cambios sin guardar en la entrada actual. ¿Guardar antes de continuar?",
+    "UnbuiltTitle": "Mod aún no compilado",
+    "UnbuiltPrompt": "Guardaste cambios, pero aún no hiciste clic en \"Compilar Mod\" — sin compilar, los cambios no aparecerán en el juego.\n\n¿Compilar el mod antes de continuar?",
     "BuildSuccessTitle": "Compilación completa",
     "BuildSuccessHeader": "¡Listo! Archivos guardados en:\n{0}\n",
     "LoadErrorTitle": "Error al cargar archivo",

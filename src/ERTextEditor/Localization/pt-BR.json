@@ -39,6 +39,8 @@
     "StatusFormat": "Encontrados: {0:N0} | Total: {1:N0} | Edições: {2} | Fontes: {3}",
     "UnsavedTitle": "Alterações não salvas",
     "UnsavedPrompt": "Você tem alterações não salvas na entrada atual. Salvar antes de continuar?",
+    "UnbuiltTitle": "Mod ainda não compilado",
+    "UnbuiltPrompt": "Você salvou edições, mas ainda não clicou em \"Compilar Mod\" — sem compilar, as alterações não aparecerão no jogo.\n\nCompilar o mod antes de continuar?",
     "BuildSuccessTitle": "Compilação concluída",
     "BuildSuccessHeader": "Pronto! Arquivos salvos em:\n{0}\n",
     "LoadErrorTitle": "Erro ao carregar arquivo",

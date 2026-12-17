@@ -39,6 +39,8 @@
     "StatusFormat": "Matched: {0:N0} | Total: {1:N0} | Edits: {2} | Sources: {3}",
     "UnsavedTitle": "Unsaved Changes",
     "UnsavedPrompt": "You have unsaved changes in the current entry. Save before continuing?",
+    "UnbuiltTitle": "Mod Not Built Yet",
+    "UnbuiltPrompt": "You saved edits, but haven't clicked \"Build Mod\" yet — without building, changes won't appear in-game.\n\nBuild the mod before continuing?",
     "BuildSuccessTitle": "Build Complete",
     "BuildSuccessHeader": "Done! Files written to:\n{0}\n",
     "LoadErrorTitle": "Archive Load Error",

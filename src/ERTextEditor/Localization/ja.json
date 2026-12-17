@@ -39,6 +39,8 @@
     "StatusFormat": "一致: {0:N0} | 合計: {1:N0} | 編集: {2} | ソース: {3}",
     "UnsavedTitle": "未保存の変更",
     "UnsavedPrompt": "現在の項目に未保存の変更があります。続行する前に保存しますか？",
+    "UnbuiltTitle": "Modがまだビルドされていません",
+    "UnbuiltPrompt": "編集内容は保存されましたが、まだ「Modをビルド」をクリックしていません — ビルドしないと変更はゲーム内に反映されません。\n\n続行する前にModをビルドしますか？",
     "BuildSuccessTitle": "ビルド完了",
     "BuildSuccessHeader": "完了！出力先：\n{0}\n",
     "LoadErrorTitle": "アーカイブ読み込みエラー",

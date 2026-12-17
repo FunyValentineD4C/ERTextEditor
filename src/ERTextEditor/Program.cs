@@ -11,6 +11,9 @@ internal static class Program
         if (args.Length > 0 && args[0] == "--self-test")
             return RunSelfTest(args);
 
+        if (args.Length > 0 && args[0] == "--build")
+            return RunHeadlessBuild();
+
         if (args.Length >= 3 && args[0] == "--apply-update" && int.TryParse(args[1], out int parentPid))
             return UpdateService.ApplyUpdateMode(parentPid, args[2]);
 
@@ -27,6 +30,32 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
         return 0;
+    }
+
+    private static int RunHeadlessBuild()
+    {
+        try
+        {
+            var cfg = ModProject.LoadConfig();
+            var overrides = ModProject.LoadOverrides(cfg.Language);
+            string? gameDir = GameLocator.FindGameDirectory(cfg.GameDir);
+            using var oodle = OodleNative.TryLoad(GameLocator.FindOodleDll(gameDir));
+            Bhd5Reader? bhd5 = (gameDir is not null && GameLocator.IsValidGameDirectory(gameDir))
+                ? Bhd5Reader.Open(gameDir)
+                : null;
+
+            var summaries = ModProject.BuildMod(cfg, overrides, bhd5, oodle);
+            foreach (var s in summaries)
+            {
+                Console.WriteLine($"Built {s.ArchiveKey}: {s.AppliedCount} edit(s) [{s.SourceAlgo} -> {s.OutputAlgo}], bytes={s.ByteSize}, path={s.OutputPath}");
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
     }
 
     private static int RunSelfTest(string[] args)

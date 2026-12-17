@@ -39,6 +39,8 @@
     "StatusFormat": "匹配: {0:N0} | 总计: {1:N0} | 已改: {2} | 来源: {3}",
     "UnsavedTitle": "未保存的修改",
     "UnsavedPrompt": "当前条目有未保存的更改，是否在继续前保存？",
+    "UnbuiltTitle": "尚未生成 Mod",
+    "UnbuiltPrompt": "您已保存编辑内容，但尚未点击“生成 Mod”——不生成 Mod 的话，更改不会在游戏中生效。\n\n是否在继续前生成 Mod？",
     "BuildSuccessTitle": "生成完成",
     "BuildSuccessHeader": "完成！文件已写入：\n{0}\n",
     "LoadErrorTitle": "档案加载错误",

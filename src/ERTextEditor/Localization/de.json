@@ -39,6 +39,8 @@
     "StatusFormat": "Gefunden: {0:N0} | Gesamt: {1:N0} | Bearbeitet: {2} | Quellen: {3}",
     "UnsavedTitle": "Ungespeicherte Änderungen",
     "UnsavedPrompt": "Im aktuellen Eintrag gibt es ungespeicherte Änderungen. Vor dem Fortfahren speichern?",
+    "UnbuiltTitle": "Mod noch nicht erstellt",
+    "UnbuiltPrompt": "Sie haben Änderungen gespeichert, aber noch nicht auf \"Mod erstellen\" geklickt — ohne Erstellung erscheinen Änderungen nicht im Spiel.\n\nMod vor dem Fortfahren erstellen?",
     "BuildSuccessTitle": "Erstellung abgeschlossen",
     "BuildSuccessHeader": "Fertig! Dateien gespeichert unter:\n{0}\n",
     "LoadErrorTitle": "Archiv-Ladefehler",

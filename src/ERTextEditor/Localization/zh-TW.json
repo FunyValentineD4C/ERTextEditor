@@ -39,6 +39,8 @@
     "StatusFormat": "符合: {0:N0} | 總計: {1:N0} | 已改: {2} | 來源: {3}",
     "UnsavedTitle": "未儲存的修改",
     "UnsavedPrompt": "目前項目有未儲存的變更，是否在繼續前儲存？",
+    "UnbuiltTitle": "尚未產生 Mod",
+    "UnbuiltPrompt": "您已儲存編輯內容，但尚未點擊「產生 Mod」——若未產生 Mod，變更不會在遊戲中生效。\n\n是否在繼續前產生 Mod？",
     "BuildSuccessTitle": "產生完成",
     "BuildSuccessHeader": "完成！檔案已寫入：\n{0}\n",
     "LoadErrorTitle": "檔案載入錯誤",

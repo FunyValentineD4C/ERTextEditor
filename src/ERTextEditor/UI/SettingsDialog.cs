@@ -106,6 +106,8 @@ public sealed class SettingsDialog : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
             Margin = new Padding(0, 10, 0, 0),
         };
 
