@@ -10,6 +10,7 @@
     "Category": "分類:",
     "AllCategories": "全部分類",
     "OnlyEdited": "僅已修改 ({0})",
+    "OnlyConflicts": "衝突 ({0})",
     "HideInfusions": "隱藏武器質變重複項",
     "HidePlaceholders": "隱藏佔位符",
     "BuildMod": "產生 Mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "下載的更新檔 SHA-256 驗證失敗。",
     "UpdateDownloading": "正在從 GitHub 下載更新...",
     "UpdateExtracting": "正在驗證並解壓縮更新...",
-    "UpdateRestarting": "正在套用更新並重新啟動..."
+    "UpdateRestarting": "正在套用更新並重新啟動...",
+    "SourceLabel": "來源",
+    "ConflictBanner": "合併衝突（{0} 與 {1}）— 目前套用：{1}",
+    "PrintfCrashError": "閃退風險：格式佔位符不符（原文：{0}，目前：{1}）",
+    "PrintfMissingWarn": "注意：已移除格式佔位符：{0}",
+    "HtmlTagWarn": "注意：存在未閉合的 <font> 標籤",
+    "NullCharError": "閃退風險：文字包含禁止的空字元",
+    "BuildSafetyTitle": "偵測到潛在遊戲閃退風險",
+    "BuildSafetyPrompt": "發現 {0} 處含有危險格式佔位符錯誤（例如 %s/%d）的修改，可能會導致 Elden Ring 閃退：\n\n{1}\n\n仍要產生 Mod 嗎？"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名稱",

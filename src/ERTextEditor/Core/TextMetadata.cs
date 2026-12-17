@@ -138,19 +138,61 @@ public static class TextMetadata
         "[error]", "error", "dummy", "(dummytext)", "<?null?>", "%null%",
     };
 
+    public static (string BaseName, string DlcSuffix) SplitDlcSuffix(string fmgName)
+    {
+        if (fmgName.EndsWith("_dlc01.fmg", StringComparison.OrdinalIgnoreCase))
+            return (fmgName[..^10] + ".fmg", "_dlc01");
+        if (fmgName.EndsWith("_dlc02.fmg", StringComparison.OrdinalIgnoreCase))
+            return (fmgName[..^10] + ".fmg", "_dlc02");
+        return (fmgName, "");
+    }
+
+    public static string ApplyDlcSuffix(string baseFmgName, string dlcSuffix)
+    {
+        if (string.IsNullOrEmpty(dlcSuffix) || !baseFmgName.EndsWith(".fmg", StringComparison.OrdinalIgnoreCase))
+            return baseFmgName;
+        return baseFmgName[..^4] + dlcSuffix + ".fmg";
+    }
+
     public static string GetFmgLabel(string fmgName, string uiLang)
     {
-        return Localization.GetFmg(fmgName, uiLang);
+        string direct = Localization.GetFmg(fmgName, uiLang);
+        if (!string.Equals(direct, fmgName, StringComparison.OrdinalIgnoreCase))
+            return direct;
+
+        var (baseName, dlcSuffix) = SplitDlcSuffix(fmgName);
+        if (string.IsNullOrEmpty(dlcSuffix))
+            return fmgName;
+
+        string baseLabel = Localization.GetFmg(baseName, uiLang);
+        string tag = dlcSuffix.Equals("_dlc01", StringComparison.OrdinalIgnoreCase) ? " [DLC1]" : " [DLC2]";
+        return baseLabel + tag;
     }
 
     public static int GetFmgOrder(string fmgName)
     {
-        return FmgSortIndex.TryGetValue(fmgName, out int idx) ? idx : FmgSortOrder.Count;
+        var (baseName, dlcSuffix) = SplitDlcSuffix(fmgName);
+        int baseIdx = FmgSortIndex.TryGetValue(baseName, out int idx) ? idx : FmgSortOrder.Count;
+        int dlcRank = dlcSuffix switch
+        {
+            "_dlc01" => 1,
+            "_dlc02" => 2,
+            _ => 0,
+        };
+        return baseIdx * 4 + dlcRank;
     }
 
     public static string? GetFamilyForFmg(string fmgName)
     {
-        return FamilyLookup.TryGetValue(fmgName, out string? fam) ? fam : null;
+        var (baseName, _) = SplitDlcSuffix(fmgName);
+        return FamilyLookup.TryGetValue(baseName, out string? fam) ? fam : null;
+    }
+
+    public static bool IsWeaponCopyFmg(string fmgName)
+    {
+        var (baseName, _) = SplitDlcSuffix(fmgName);
+        return string.Equals(baseName, "WeaponCaption.fmg", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(baseName, "WeaponInfo.fmg", StringComparison.OrdinalIgnoreCase);
     }
 
     public static string NormalizeSearch(string? text)
@@ -169,12 +211,15 @@ public static class TextMetadata
         return TagRegex.Matches(text).Select(m => m.Value).ToList();
     }
 
-    public static bool IsPlaceholderText(string? text)
+    public static bool IsPlaceholderText(string? text, int? tid = null)
     {
+        if (tid == int.MaxValue)
+            return true;
         string s = (text ?? "").Trim();
         if (s.Length == 0)
             return true;
         return PlaceholderExact.Contains(s) ||
+               string.Equals(s, "err dummy", StringComparison.OrdinalIgnoreCase) ||
                s.StartsWith("[ERROR]", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -52,7 +52,37 @@ public sealed class OverridesDocument
 
 public sealed record ArchiveSource(byte[] RawBytes, string FileName, string OriginDescription);
 
-public sealed record BuildArchiveSummary(string ArchiveKey, string OutputPath, int AppliedCount, string SourceAlgo, string OutputAlgo, int ByteSize);
+public sealed record BuildArchiveSummary(
+    string ArchiveKey,
+    string OutputPath,
+    int AppliedCount,
+    string SourceAlgo,
+    string OutputAlgo,
+    int ByteSize,
+    int MergedLayerCount = 1);
+
+public sealed record MergeConflict(
+    string ArchiveKey,
+    string FmgName,
+    int Tid,
+    string? VanillaText,
+    string PreviousMod,
+    string PreviousText,
+    string WinnerMod,
+    string WinnerText);
+
+public sealed class MergedArchive
+{
+    public required string ArchiveKey { get; init; }
+    public required string OutputFileName { get; init; }
+    public required byte[] TemplateRawBytes { get; init; }
+    public required string TemplateAlgo { get; init; }
+    public required Dictionary<string, Dictionary<int, string>> Fmgs { get; init; }
+    public required Dictionary<string, Dictionary<int, string>> ChangedFromTemplate { get; init; }
+    public required Dictionary<(string FmgName, int Tid), string> EntrySources { get; init; }
+    public required Dictionary<(string FmgName, int Tid), MergeConflict> Conflicts { get; init; }
+    public required List<string> ActiveLayers { get; init; }
+}
 
 public static class ModProject
 {
@@ -61,6 +91,8 @@ public static class ModProject
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
+
+    private sealed record ModArchiveFile(string ModName, string FullPath, string FileName, int VersionRank);
 
     public static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "config.json");
 
@@ -142,28 +174,14 @@ public static class ModProject
         string lang,
         string archiveKey)
     {
-        // 1. Check mod overlay folder(s) (semicolon-separated; later entries win).
-        if (!string.IsNullOrWhiteSpace(cfg.ModOverlayDir))
+        // Backward-compatible highest-priority single archive lookup
+        var modFiles = FindAllModArchiveFiles(cfg.ModOverlayDir, lang, archiveKey);
+        if (modFiles.Count > 0)
         {
-            string[] dirs = cfg.ModOverlayDir
-                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-            for (int i = dirs.Length - 1; i >= 0; i--)
-            {
-                string modRoot = dirs[i];
-                foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
-                {
-                    string fileName = $"{archiveKey}{suffix}.msgbnd.dcx";
-                    string candidate = Path.Combine(modRoot, "msg", lang, fileName);
-                    if (File.Exists(candidate))
-                    {
-                        return new ArchiveSource(File.ReadAllBytes(candidate), fileName, candidate);
-                    }
-                }
-            }
+            var last = modFiles[^1];
+            return new ArchiveSource(File.ReadAllBytes(last.FullPath), last.FileName, last.FullPath);
         }
 
-        // 2. Fallback to Vanilla Data0.bhd / Data0.bdt
         if (bhd5 is not null && bhd5.TryReadMsgArchive(lang, archiveKey, out byte[] raw, out string resolvedName))
         {
             return new ArchiveSource(raw, resolvedName, $"Data0.bdt (/msg/{lang}/{resolvedName})");
@@ -172,12 +190,150 @@ public static class ModProject
         return null;
     }
 
+    public static MergedArchive? LoadMergedArchive(
+        AppConfig cfg,
+        Bhd5Reader? bhd5,
+        OodleNative? oodle,
+        string lang,
+        string archiveKey)
+    {
+        byte[]? vanillaBytes = null;
+        string? vanillaFileName = null;
+        int vanillaRank = -1;
+        Dictionary<string, Dictionary<int, string>>? vanillaFmgs = null;
+
+        if (bhd5 is not null && bhd5.TryReadMsgArchive(lang, archiveKey, out byte[] vRaw, out string vName))
+        {
+            vanillaBytes = vRaw;
+            vanillaFileName = vName;
+            vanillaRank = GetArchiveVersionRank(vName);
+            vanillaFmgs = Bnd4Fmg.LoadArchiveFmgs(vRaw, oodle);
+        }
+
+        var modFiles = FindAllModArchiveFiles(cfg.ModOverlayDir, lang, archiveKey);
+        var entrySources = new Dictionary<(string FmgName, int Tid), string>();
+        var conflicts = new Dictionary<(string FmgName, int Tid), MergeConflict>();
+        var changedFromTemplate = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
+
+        // Case 0: Vanilla only
+        if (modFiles.Count == 0)
+        {
+            if (vanillaBytes is null || vanillaFmgs is null || vanillaFileName is null)
+                return null;
+
+            DcxCodec.Decompress(vanillaBytes, oodle, out string vAlgo);
+            return new MergedArchive
+            {
+                ArchiveKey = archiveKey,
+                OutputFileName = vanillaFileName,
+                TemplateRawBytes = vanillaBytes,
+                TemplateAlgo = vAlgo,
+                Fmgs = CloneFmgDictionary(vanillaFmgs),
+                ChangedFromTemplate = changedFromTemplate,
+                EntrySources = entrySources,
+                Conflicts = conflicts,
+                ActiveLayers = new List<string> { "Vanilla Data0.bdt" },
+            };
+        }
+
+        // Case 1 & 2: Establish base from first mod layer (or migrate legacy mod onto Vanilla DLC02 template)
+        var activeLayers = new List<string>();
+        if (vanillaBytes is not null)
+            activeLayers.Add("Vanilla");
+
+        ModArchiveFile layer0 = modFiles[0];
+        byte[] layer0Bytes = File.ReadAllBytes(layer0.FullPath);
+        DcxCodec.Decompress(layer0Bytes, oodle, out string layer0Algo);
+        var layer0Fmgs = Bnd4Fmg.LoadArchiveFmgs(layer0Bytes, oodle);
+        activeLayers.Add(layer0.ModName);
+
+        byte[] templateBytes;
+        string outputFileName;
+        string templateAlgo;
+        Dictionary<string, Dictionary<int, string>> mergedFmgs;
+
+        if (vanillaBytes is not null && vanillaFmgs is not null && vanillaFileName is not null && layer0.VersionRank < vanillaRank)
+        {
+            // Legacy pre-1.12 mod on 1.12+ game: upgrade onto Vanilla _dlc02 template so DLC strings stay intact and mod edits load in ER 1.12+
+            templateBytes = vanillaBytes;
+            outputFileName = vanillaFileName;
+            DcxCodec.Decompress(vanillaBytes, oodle, out templateAlgo);
+            mergedFmgs = CloneFmgDictionary(vanillaFmgs);
+            ApplyDiffLayer(
+                layerName: layer0.ModName,
+                archiveKey: archiveKey,
+                layerFmgs: layer0Fmgs,
+                vanillaFmgs: vanillaFmgs,
+                mergedFmgs: mergedFmgs,
+                changedFromTemplate: changedFromTemplate,
+                entrySources: entrySources,
+                conflicts: conflicts,
+                detectConflicts: false);
+        }
+        else
+        {
+            // Same or newer version mod archive (e.g. Reforged *_dlc02.msgbnd.dcx): use it as template verbatim
+            templateBytes = layer0Bytes;
+            outputFileName = EnsureDcxOutputName(layer0.FileName);
+            templateAlgo = layer0Algo;
+            mergedFmgs = CloneFmgDictionary(layer0Fmgs);
+
+            // Tag entries that come from or were changed by layer0 relative to Vanilla
+            if (vanillaFmgs is not null)
+            {
+                TagModOriginsAgainstVanilla(layer0.ModName, mergedFmgs, vanillaFmgs, entrySources);
+            }
+            else
+            {
+                foreach (var (fmgName, idMap) in mergedFmgs)
+                {
+                    foreach (int tid in idMap.Keys)
+                        entrySources[(fmgName, tid)] = layer0.ModName;
+                }
+            }
+        }
+
+        // Subsequent mod layers: true 3-way merge relative to Vanilla baseline
+        for (int i = 1; i < modFiles.Count; i++)
+        {
+            ModArchiveFile layer = modFiles[i];
+            byte[] lBytes = File.ReadAllBytes(layer.FullPath);
+            var lFmgs = Bnd4Fmg.LoadArchiveFmgs(lBytes, oodle);
+            activeLayers.Add(layer.ModName);
+
+            ApplyDiffLayer(
+                layerName: layer.ModName,
+                archiveKey: archiveKey,
+                layerFmgs: lFmgs,
+                vanillaFmgs: vanillaFmgs,
+                mergedFmgs: mergedFmgs,
+                changedFromTemplate: changedFromTemplate,
+                entrySources: entrySources,
+                conflicts: conflicts,
+                detectConflicts: true);
+        }
+
+        return new MergedArchive
+        {
+            ArchiveKey = archiveKey,
+            OutputFileName = outputFileName,
+            TemplateRawBytes = templateBytes,
+            TemplateAlgo = templateAlgo,
+            Fmgs = mergedFmgs,
+            ChangedFromTemplate = changedFromTemplate,
+            EntrySources = entrySources,
+            Conflicts = conflicts,
+            ActiveLayers = activeLayers,
+        };
+    }
+
     public static List<BuildArchiveSummary> BuildMod(
         AppConfig cfg,
         OverridesDocument overrides,
         Bhd5Reader? bhd5,
         OodleNative? oodle,
-        string? outputDirOverride = null)
+        string? outputDirOverride = null,
+        Dictionary<string, MergedArchive>? preloadedMerged = null)
     {
         string outRoot = outputDirOverride ?? ResolveOutputDir(cfg);
         string msgOutDir = Path.Combine(outRoot, "msg", cfg.Language);
@@ -188,35 +344,51 @@ public static class ModProject
 
         foreach (string archiveKey in new[] { "item", "menu" })
         {
-            ArchiveSource? src = ResolveArchiveSource(cfg, bhd5, cfg.Language, archiveKey);
-            if (src is null)
+            MergedArchive? merged = null;
+            if (preloadedMerged is not null)
+                preloadedMerged.TryGetValue(archiveKey, out merged);
+            merged ??= LoadMergedArchive(cfg, bhd5, oodle, cfg.Language, archiveKey);
+            if (merged is null)
                 continue;
 
-            var fmgOverrides = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
+            var combinedPatch = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (fmgName, idMap) in merged.ChangedFromTemplate)
+            {
+                if (idMap.Count > 0)
+                    combinedPatch[fmgName] = new Dictionary<int, string>(idMap);
+            }
+
+            int userEditCount = 0;
             foreach (var (fmgName, idMap) in overrides.GetArchiveMap(archiveKey))
             {
                 if (idMap.Count == 0) continue;
-                var intMap = new Dictionary<int, string>(idMap.Count);
+                if (!combinedPatch.TryGetValue(fmgName, out var targetMap))
+                {
+                    targetMap = new Dictionary<int, string>();
+                    combinedPatch[fmgName] = targetMap;
+                }
                 foreach (var (k, v) in idMap)
                 {
                     if (int.TryParse(k, out int tid))
-                        intMap[tid] = v;
+                    {
+                        targetMap[tid] = v;
+                        userEditCount++;
+                    }
                 }
-                if (intMap.Count > 0)
-                    fmgOverrides[fmgName] = intMap;
             }
 
-            var patchRes = Bnd4Fmg.PatchMsgBnd(src.RawBytes, fmgOverrides, oodle, preferKrak);
-            string dstPath = Path.Combine(msgOutDir, src.FileName);
+            var patchRes = Bnd4Fmg.PatchMsgBnd(merged.TemplateRawBytes, combinedPatch, oodle, preferKrak);
+            string dstPath = Path.Combine(msgOutDir, merged.OutputFileName);
             WriteAtomicBytes(dstPath, patchRes.OutputBytes);
 
             summaries.Add(new BuildArchiveSummary(
                 archiveKey,
                 dstPath,
-                patchRes.AppliedCount,
+                userEditCount,
                 patchRes.SourceAlgo,
                 patchRes.OutputAlgo,
-                patchRes.OutputBytes.Length));
+                patchRes.OutputBytes.Length,
+                merged.ActiveLayers.Count));
         }
 
         if (summaries.Count == 0)
@@ -226,6 +398,180 @@ public static class ModProject
         }
 
         return summaries;
+    }
+
+    private static List<ModArchiveFile> FindAllModArchiveFiles(string modOverlayDir, string lang, string archiveKey)
+    {
+        var result = new List<ModArchiveFile>();
+        if (string.IsNullOrWhiteSpace(modOverlayDir))
+            return result;
+
+        string[] dirs = modOverlayDir.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string rawRoot in dirs)
+        {
+            string modRoot = rawRoot.TrimEnd('\\', '/');
+            string modName = Path.GetFileName(modRoot);
+            if (string.IsNullOrWhiteSpace(modName))
+                modName = modRoot;
+
+            foreach (string candidateName in new[]
+            {
+                $"{archiveKey}_dlc02.msgbnd.dcx",
+                $"{archiveKey}_dlc02.msgbnd",
+                $"{archiveKey}_dlc01.msgbnd.dcx",
+                $"{archiveKey}_dlc01.msgbnd",
+                $"{archiveKey}.msgbnd.dcx",
+                $"{archiveKey}.msgbnd",
+            })
+            {
+                string candidate = Path.Combine(modRoot, "msg", lang, candidateName);
+                if (File.Exists(candidate))
+                {
+                    result.Add(new ModArchiveFile(modName, candidate, candidateName, GetArchiveVersionRank(candidateName)));
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static int GetArchiveVersionRank(string fileName)
+    {
+        if (fileName.Contains("_dlc02", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (fileName.Contains("_dlc01", StringComparison.OrdinalIgnoreCase)) return 1;
+        return 0;
+    }
+
+    private static string EnsureDcxOutputName(string fileName)
+    {
+        return fileName.EndsWith(".dcx", StringComparison.OrdinalIgnoreCase) ? fileName : fileName + ".dcx";
+    }
+
+    private static void TagModOriginsAgainstVanilla(
+        string modName,
+        Dictionary<string, Dictionary<int, string>> modFmgs,
+        Dictionary<string, Dictionary<int, string>> vanillaFmgs,
+        Dictionary<(string FmgName, int Tid), string> entrySources)
+    {
+        foreach (var (fmgName, idMap) in modFmgs)
+        {
+            foreach (var (tid, txt) in idMap)
+            {
+                if (tid == int.MaxValue && TextMetadata.IsPlaceholderText(txt, tid))
+                    continue;
+
+                if (!TryGetVanillaBaseline(vanillaFmgs, fmgName, tid, out string? vTxt) || vTxt != txt)
+                    entrySources[(fmgName, tid)] = modName;
+            }
+        }
+    }
+
+    private static void ApplyDiffLayer(
+        string layerName,
+        string archiveKey,
+        Dictionary<string, Dictionary<int, string>> layerFmgs,
+        Dictionary<string, Dictionary<int, string>>? vanillaFmgs,
+        Dictionary<string, Dictionary<int, string>> mergedFmgs,
+        Dictionary<string, Dictionary<int, string>> changedFromTemplate,
+        Dictionary<(string FmgName, int Tid), string> entrySources,
+        Dictionary<(string FmgName, int Tid), MergeConflict> conflicts,
+        bool detectConflicts)
+    {
+        foreach (var (fmgName, idMap) in layerFmgs)
+        {
+            if (!mergedFmgs.TryGetValue(fmgName, out var targetFmg))
+                continue;
+
+            // Preserve intentional DLC consolidation (e.g., ERR sets *_dlc01/*_dlc02 FMGs to {2147483647: "ERR dummy"})
+            var (_, dlcSuffix) = TextMetadata.SplitDlcSuffix(fmgName);
+            if (!string.IsNullOrEmpty(dlcSuffix) && IsConsolidatedDummyFmg(targetFmg))
+                continue;
+
+            foreach (var (tid, txt) in idMap)
+            {
+                if (tid == int.MaxValue && TextMetadata.IsPlaceholderText(txt, tid))
+                    continue;
+
+                bool hasVanilla = false;
+                string? vanillaVal = null;
+                if (vanillaFmgs is not null)
+                    hasVanilla = TryGetVanillaBaseline(vanillaFmgs, fmgName, tid, out vanillaVal);
+
+                bool isModifiedByLayer = vanillaFmgs is not null
+                    ? (!hasVanilla || txt != vanillaVal)
+                    : (!targetFmg.TryGetValue(tid, out string? existingNoVan) || existingNoVan != txt);
+
+                if (!isModifiedByLayer)
+                    continue;
+
+                if (detectConflicts &&
+                    targetFmg.TryGetValue(tid, out string? existing) &&
+                    existing != txt &&
+                    entrySources.TryGetValue((fmgName, tid), out string? prevMod) &&
+                    !string.Equals(prevMod, layerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    conflicts[(fmgName, tid)] = new MergeConflict(
+                        archiveKey,
+                        fmgName,
+                        tid,
+                        hasVanilla ? vanillaVal : null,
+                        prevMod,
+                        existing,
+                        layerName,
+                        txt);
+                }
+
+                targetFmg[tid] = txt;
+                if (!changedFromTemplate.TryGetValue(fmgName, out var chMap))
+                {
+                    chMap = new Dictionary<int, string>();
+                    changedFromTemplate[fmgName] = chMap;
+                }
+                chMap[tid] = txt;
+                entrySources[(fmgName, tid)] = layerName;
+            }
+        }
+    }
+
+    private static bool IsConsolidatedDummyFmg(Dictionary<int, string> fmg)
+    {
+        return fmg.Count == 0 ||
+               (fmg.Count == 1 && fmg.TryGetValue(int.MaxValue, out string? val) && TextMetadata.IsPlaceholderText(val, int.MaxValue));
+    }
+
+    private static bool TryGetVanillaBaseline(
+        Dictionary<string, Dictionary<int, string>> vanillaFmgs,
+        string fmgName,
+        int tid,
+        out string? value)
+    {
+        if (vanillaFmgs.TryGetValue(fmgName, out var exactMap) && exactMap.TryGetValue(tid, out value))
+            return true;
+
+        // If a mod consolidated *_dlc01/*_dlc02 entries into base FMG, check all DLC siblings in Vanilla
+        var (baseName, _) = TextMetadata.SplitDlcSuffix(fmgName);
+        foreach (string suffix in new[] { "", "_dlc01", "_dlc02" })
+        {
+            string candidateFmg = TextMetadata.ApplyDlcSuffix(baseName, suffix);
+            if (!string.Equals(candidateFmg, fmgName, StringComparison.OrdinalIgnoreCase) &&
+                vanillaFmgs.TryGetValue(candidateFmg, out var sibMap) &&
+                sibMap.TryGetValue(tid, out value))
+            {
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static Dictionary<string, Dictionary<int, string>> CloneFmgDictionary(
+        Dictionary<string, Dictionary<int, string>> src)
+    {
+        var copy = new Dictionary<string, Dictionary<int, string>>(src.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in src)
+            copy[k] = new Dictionary<int, string>(v);
+        return copy;
     }
 
     private static void WriteAtomicText(string path, string content)

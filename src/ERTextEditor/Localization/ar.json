@@ -10,6 +10,7 @@
     "Category": "الفئة:",
     "AllCategories": "كل الفئات",
     "OnlyEdited": "المعدّلة فقط ({0})",
+    "OnlyConflicts": "التعارضات ({0})",
     "HideInfusions": "إخفاء نسخ خصائص الأسلحة",
     "HidePlaceholders": "إخفاء النصوص الوهمية",
     "BuildMod": "بناء المود",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "فشل التحقق من SHA-256 لحزمة التحديث المنزلة.",
     "UpdateDownloading": "جارٍ تنزيل التحديث من GitHub...",
     "UpdateExtracting": "جارٍ التحقق من التحديث وفك ضغطه...",
-    "UpdateRestarting": "جارٍ تطبيق التحديث وإعادة التشغيل..."
+    "UpdateRestarting": "جارٍ تطبيق التحديث وإعادة التشغيل...",
+    "SourceLabel": "المصدر",
+    "ConflictBanner": "تعارض الدمج ({0} مقابل {1}) — النشط: {1}",
+    "PrintfCrashError": "خطر انهيار اللعبة: عدم تطابق عناصر التنسيق (الأصل: {0}، تعديلك: {1})",
+    "PrintfMissingWarn": "تنبيه: تم حذف عنصر تنسيق: {0}",
+    "HtmlTagWarn": "تنبيه: وسم <font> غير مغلق",
+    "NullCharError": "خطر انهيار اللعبة: النص يحتوي على محرف صفري محظور",
+    "BuildSafetyTitle": "تم اكتشاف خطر محتمل لانهيار اللعبة",
+    "BuildSafetyPrompt": "تم العثور على {0} تعديل(ات) بها أخطاء خطيرة في عناصر التنسيق (%s/%d) قد تسبب انهيار Elden Ring:\n\n{1}\n\nهل تريد البناء على أي حال؟"
   },
   "fmg": {
     "WeaponName.fmg": "الأسلحة — الأسماء",

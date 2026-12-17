@@ -1,0 +1,154 @@
+using System.Text.RegularExpressions;
+
+namespace ERTextEditor.Core;
+
+public enum ValidationSeverity
+{
+    Warning,
+    CrashRisk,
+}
+
+public sealed record ValidationIssue(ValidationSeverity Severity, string Code, string Message);
+
+public sealed record ValidationReport(List<ValidationIssue> Issues)
+{
+    public bool HasCrashRisk => Issues.Any(i => i.Severity == ValidationSeverity.CrashRisk);
+    public bool HasWarnings => Issues.Count > 0;
+}
+
+public static class TextValidator
+{
+    private readonly record struct PrintfSpec(string Raw, string Class);
+
+    private static readonly Regex PrintfRegex = new(
+        @"%(?:%|[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L)?[diuoxXfFeEgGaAcspn])",
+        RegexOptions.Compiled);
+
+    private static readonly Regex EngineTagRegex = new(@"<\?[^?>]*\?>", RegexOptions.Compiled);
+    private static readonly Regex FontOpenRegex = new(@"<font\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex FontCloseRegex = new(@"</font\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    public static ValidationReport Validate(string origText, string editedText, string uiLang)
+    {
+        var issues = new List<ValidationIssue>();
+
+        if (editedText.Contains('\0'))
+        {
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.CrashRisk,
+                "NullChar",
+                Localization.GetUi(uiLang, "NullCharError")));
+        }
+
+        // Compare C printf format specifiers used by engine swprintf calls.
+        var origSpecs = ExtractPrintfSpecs(origText);
+        var editedSpecs = ExtractPrintfSpecs(editedText);
+
+        bool typeMismatch = false;
+        int minCount = Math.Min(origSpecs.Count, editedSpecs.Count);
+        for (int i = 0; i < minCount; i++)
+        {
+            if (!string.Equals(origSpecs[i].Class, editedSpecs[i].Class, StringComparison.Ordinal))
+            {
+                typeMismatch = true;
+                break;
+            }
+        }
+
+        if (editedSpecs.Count > origSpecs.Count || typeMismatch)
+        {
+            string expected = origSpecs.Count > 0 ? string.Join(", ", origSpecs.Select(s => s.Raw)) : "none";
+            string actual = editedSpecs.Count > 0 ? string.Join(", ", editedSpecs.Select(s => s.Raw)) : "none";
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.CrashRisk,
+                "PrintfMismatch",
+                string.Format(Localization.GetUi(uiLang, "PrintfCrashError"), expected, actual)));
+        }
+        else if (editedSpecs.Count < origSpecs.Count)
+        {
+            string missing = string.Join(", ", origSpecs.Skip(editedSpecs.Count).Select(s => s.Raw));
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.Warning,
+                "PrintfMissing",
+                string.Format(Localization.GetUi(uiLang, "PrintfMissingWarn"), missing)));
+        }
+
+        // Check engine <?...?> tags.
+        var origEngineTags = EngineTagRegex.Matches(origText).Select(m => m.Value).ToList();
+        var curEngineTags = EngineTagRegex.Matches(editedText).Select(m => m.Value).ToList();
+        var missingEngineTags = origEngineTags
+            .Where(t => curEngineTags.Count(c => c == t) < origEngineTags.Count(o => o == t))
+            .Distinct()
+            .Take(3)
+            .ToList();
+        if (missingEngineTags.Count > 0)
+        {
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.Warning,
+                "TagMissing",
+                string.Format(Localization.GetUi(uiLang, "TagMissingWarn"), string.Join(", ", missingEngineTags))));
+        }
+
+        int openQ = CountOccurrences(editedText, "<?");
+        int closeQ = CountOccurrences(editedText, "?>");
+        bool unbalancedBrackets = editedText.Count(c => c == '<') != editedText.Count(c => c == '>') || openQ != closeQ;
+        if (unbalancedBrackets)
+        {
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.Warning,
+                "TagBracket",
+                Localization.GetUi(uiLang, "TagBracketWarn")));
+        }
+
+        int openFonts = FontOpenRegex.Matches(editedText).Count;
+        int closeFonts = FontCloseRegex.Matches(editedText).Count;
+        if (openFonts != closeFonts)
+        {
+            issues.Add(new ValidationIssue(
+                ValidationSeverity.Warning,
+                "HtmlFont",
+                Localization.GetUi(uiLang, "HtmlTagWarn")));
+        }
+
+        return new ValidationReport(issues);
+    }
+
+    private static List<PrintfSpec> ExtractPrintfSpecs(string text)
+    {
+        var specs = new List<PrintfSpec>();
+        if (string.IsNullOrEmpty(text))
+            return specs;
+
+        string scrubbed = text.Replace("%null%", "", StringComparison.OrdinalIgnoreCase);
+        foreach (Match m in PrintfRegex.Matches(scrubbed))
+        {
+            string raw = m.Value;
+            if (raw == "%%")
+                continue;
+
+            char conv = raw[^1];
+            string cls = conv switch
+            {
+                's' or 'S' => "s",
+                'c' => "c",
+                'p' => "p",
+                'f' or 'F' or 'e' or 'E' or 'g' or 'G' or 'a' or 'A' => "f",
+                _ => "d",
+            };
+            specs.Add(new PrintfSpec(raw, cls));
+        }
+        return specs;
+    }
+
+    private static int CountOccurrences(string text, string needle)
+    {
+        int count = 0;
+        int idx = 0;
+        while ((idx = text.IndexOf(needle, idx, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            idx += needle.Length;
+        }
+        return count;
+    }
+}

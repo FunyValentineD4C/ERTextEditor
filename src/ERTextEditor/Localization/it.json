@@ -10,6 +10,7 @@
     "Category": "Categoria:",
     "AllCategories": "Tutte le categorie",
     "OnlyEdited": "Solo modificati ({0})",
+    "OnlyConflicts": "Conflitti ({0})",
     "HideInfusions": "Nascondi copie affinità armi",
     "HidePlaceholders": "Nascondi segnaposto",
     "BuildMod": "Crea Mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "Verifica SHA-256 non riuscita per il pacchetto scaricato.",
     "UpdateDownloading": "Download aggiornamento da GitHub...",
     "UpdateExtracting": "Verifica ed estrazione aggiornamento...",
-    "UpdateRestarting": "Applicazione aggiornamento e riavvio..."
+    "UpdateRestarting": "Applicazione aggiornamento e riavvio...",
+    "SourceLabel": "Origine",
+    "ConflictBanner": "Conflitto di unione ({0} vs {1}) — attivo: {1}",
+    "PrintfCrashError": "RISCHIO CRASH: segnaposto non corrispondenti (originale: {0}, nuovo: {1})",
+    "PrintfMissingWarn": "Attenzione: segnaposto rimosso/i: {0}",
+    "HtmlTagWarn": "Attenzione: tag <font> non chiuso",
+    "NullCharError": "RISCHIO CRASH: il testo contiene un carattere nullo vietato",
+    "BuildSafetyTitle": "Possibile rischio di crash rilevato",
+    "BuildSafetyPrompt": "Trovate {0} modifiche con errori pericolosi nei segnaposto (%s/%d) che possono causare il crash di Elden Ring:\n\n{1}\n\nCreare comunque?"
   },
   "fmg": {
     "WeaponName.fmg": "Armi — Nomi",

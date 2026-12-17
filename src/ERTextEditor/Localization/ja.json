@@ -10,6 +10,7 @@
     "Category": "カテゴリ:",
     "AllCategories": "すべてのカテゴリ",
     "OnlyEdited": "編集済みのみ ({0})",
+    "OnlyConflicts": "競合 ({0})",
     "HideInfusions": "変質派生コピーを隠す",
     "HidePlaceholders": "ダミー文字列を隠す",
     "BuildMod": "Modをビルド",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "ダウンロードした更新パッケージの SHA-256 検証に失敗しました。",
     "UpdateDownloading": "GitHub から更新をダウンロード中...",
     "UpdateExtracting": "更新を検証・展開中...",
-    "UpdateRestarting": "更新を適用して再起動中..."
+    "UpdateRestarting": "更新を適用して再起動中...",
+    "SourceLabel": "ソース",
+    "ConflictBanner": "マージ競合（{0} vs {1}）— 有効：{1}",
+    "PrintfCrashError": "クラッシュ危険：書式指定子の不一致（原文：{0}、変更後：{1}）",
+    "PrintfMissingWarn": "注意：書式指定子が削除されました：{0}",
+    "HtmlTagWarn": "注意：閉じられていない <font> タグがあります",
+    "NullCharError": "クラッシュ危険：禁止されたヌル文字が含まれています",
+    "BuildSafetyTitle": "ゲームのクラッシュ危険を検出",
+    "BuildSafetyPrompt": "Elden Ring がクラッシュする恐れのある危険な書式指定子エラー（%s/%d など）が {0} 件見つかりました：\n\n{1}\n\nこのままビルドしますか？"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名前",

@@ -10,6 +10,7 @@
     "Category": "Catégorie :",
     "AllCategories": "Toutes les catégories",
     "OnlyEdited": "Modifiés uniquement ({0})",
+    "OnlyConflicts": "Conflits ({0})",
     "HideInfusions": "Masquer les doublons d'affinités",
     "HidePlaceholders": "Masquer les textes fictifs",
     "BuildMod": "Compiler le mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "Échec de la vérification SHA-256 du paquet de mise à jour téléchargé.",
     "UpdateDownloading": "Téléchargement de la mise à jour depuis GitHub...",
     "UpdateExtracting": "Vérification et extraction de la mise à jour...",
-    "UpdateRestarting": "Application de la mise à jour et redémarrage..."
+    "UpdateRestarting": "Application de la mise à jour et redémarrage...",
+    "SourceLabel": "Source",
+    "ConflictBanner": "Conflit de fusion ({0} vs {1}) — actif : {1}",
+    "PrintfCrashError": "RISQUE DE CRASH : balise de format invalide (original : {0}, nouveau : {1})",
+    "PrintfMissingWarn": "Attention : balise(s) de format supprimée(s) : {0}",
+    "HtmlTagWarn": "Attention : balise <font> non fermée",
+    "NullCharError": "RISQUE DE CRASH : le texte contient un caractère nul interdit",
+    "BuildSafetyTitle": "Risque de crash détecté",
+    "BuildSafetyPrompt": "{0} modification(s) contiennent des erreurs de format (%s/%d) pouvant faire planter Elden Ring :\n\n{1}\n\nCompiler quand même ?"
   },
   "fmg": {
     "WeaponName.fmg": "Armes — Noms",

@@ -15,6 +15,8 @@ public sealed class MainForm : Form
         public required string LinkedName { get; init; }
         public required bool IsInfusionDuplicate { get; init; }
         public required bool IsPlaceholder { get; init; }
+        public string SourceLabel { get; init; } = "Vanilla";
+        public MergeConflict? Conflict { get; init; }
         public int InfusionCopyCount { get; set; }
         public string SearchBlob { get; set; } = "";
         public (string Archive, string FmgName, int Tid) Key => (Archive, FmgName, Tid);
@@ -25,6 +27,8 @@ public sealed class MainForm : Form
     private Bhd5Reader? _bhd5;
     private OodleNative? _oodle;
     private string _loadedSourcesDesc = "";
+    private Dictionary<string, MergedArchive> _mergedArchives = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<(string Archive, string FmgName, int Tid), MergeConflict> _conflicts = new();
 
     private List<EntryRecord> _allEntries = new();
     private Dictionary<(string Archive, string FmgName, int Tid), EntryRecord> _entryMap = new();
@@ -52,6 +56,7 @@ public sealed class MainForm : Form
     private readonly ComboBox _categoryCombo = new();
     private readonly ComboBox _uiLangCombo = new();
     private readonly CheckBox _onlyEditedChk = new();
+    private readonly CheckBox _onlyConflictsChk = new();
     private readonly CheckBox _hideInfusionsChk = new();
     private readonly CheckBox _hidePlaceholdersChk = new();
     private readonly Button _buildBtn = new();
@@ -61,6 +66,7 @@ public sealed class MainForm : Form
 
     private readonly ListView _listView = new();
     private readonly Label _headerLbl = new();
+    private readonly Label _conflictInfoLbl = new();
     private readonly FlowLayoutPanel _relatedPanel = new();
     private readonly Label _origLbl = new();
     private readonly TextBox _origBox = new();
@@ -234,6 +240,13 @@ public sealed class MainForm : Form
         _onlyEditedChk.Margin = new Padding(0, 2, 14, 0);
         _onlyEditedChk.CheckedChanged += (_, _) => ApplyFilter();
 
+        _onlyConflictsChk.AutoSize = true;
+        _onlyConflictsChk.UseMnemonic = false;
+        _onlyConflictsChk.ForeColor = DarkTheme.FgConflict;
+        _onlyConflictsChk.Margin = new Padding(0, 2, 14, 0);
+        _onlyConflictsChk.Visible = false;
+        _onlyConflictsChk.CheckedChanged += (_, _) => ApplyFilter();
+
         _hideInfusionsChk.AutoSize = true;
         _hideInfusionsChk.Checked = true;
         _hideInfusionsChk.Margin = new Padding(0, 2, 14, 0);
@@ -245,6 +258,7 @@ public sealed class MainForm : Form
         _hidePlaceholdersChk.CheckedChanged += (_, _) => ApplyFilter();
 
         chkFlow.Controls.Add(_onlyEditedChk);
+        chkFlow.Controls.Add(_onlyConflictsChk);
         chkFlow.Controls.Add(_hideInfusionsChk);
         chkFlow.Controls.Add(_hidePlaceholdersChk);
 
@@ -331,9 +345,10 @@ public sealed class MainForm : Form
             BackColor = DarkTheme.BgPanel,
             Padding = new Padding(14, 12, 14, 12),
             ColumnCount = 1,
-            RowCount = 9,
+            RowCount = 10,
         };
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Header
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Conflict info
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Related tabs
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Original lbl
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 42)); // Original box
@@ -348,6 +363,13 @@ public sealed class MainForm : Form
         _headerLbl.ForeColor = DarkTheme.FgAccent;
         _headerLbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
         _headerLbl.MaximumSize = new Size(560, 0);
+
+        _conflictInfoLbl.AutoSize = true;
+        _conflictInfoLbl.UseMnemonic = false;
+        _conflictInfoLbl.ForeColor = DarkTheme.FgConflict;
+        _conflictInfoLbl.Margin = new Padding(0, 4, 0, 2);
+        _conflictInfoLbl.MaximumSize = new Size(560, 0);
+        _conflictInfoLbl.Visible = false;
 
         _relatedPanel.AutoSize = true;
         _relatedPanel.Margin = new Padding(0, 6, 0, 6);
@@ -420,14 +442,15 @@ public sealed class MainForm : Form
         btnPanel.Controls.Add(_resetBtn);
 
         right.Controls.Add(_headerLbl, 0, 0);
-        right.Controls.Add(_relatedPanel, 0, 1);
-        right.Controls.Add(_origLbl, 0, 2);
-        right.Controls.Add(_origBox, 0, 3);
-        right.Controls.Add(editHdrPanel, 0, 4);
-        right.Controls.Add(_tagWarnLbl, 0, 5);
-        right.Controls.Add(_editBox, 0, 6);
-        right.Controls.Add(_syncCopiesChk, 0, 7);
-        right.Controls.Add(btnPanel, 0, 8);
+        right.Controls.Add(_conflictInfoLbl, 0, 1);
+        right.Controls.Add(_relatedPanel, 0, 2);
+        right.Controls.Add(_origLbl, 0, 3);
+        right.Controls.Add(_origBox, 0, 4);
+        right.Controls.Add(editHdrPanel, 0, 5);
+        right.Controls.Add(_tagWarnLbl, 0, 6);
+        right.Controls.Add(_editBox, 0, 7);
+        right.Controls.Add(_syncCopiesChk, 0, 8);
+        right.Controls.Add(btnPanel, 0, 9);
         split.Panel2.Controls.Add(right);
 
         // Bottom Status Bar
@@ -508,10 +531,7 @@ public sealed class MainForm : Form
         }
         else if (_entryMap.TryGetValue(_selectedKey.Value, out var rec))
         {
-            string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
-            if (!string.IsNullOrEmpty(rec.LinkedName))
-                title += $" — {rec.LinkedName}";
-            _headerLbl.Text = title;
+            UpdateEntryHeaderAndConflict(rec);
             RefreshRelatedTabs(rec);
             if (_currentSiblings.Count > 1)
                 _syncCopiesChk.Text = string.Format(UiStrings.T(UiLang, "SyncCopies"), _currentSiblings.Count - 1);
@@ -522,15 +542,7 @@ public sealed class MainForm : Form
             RefreshTagWarning();
         }
 
-        if (_allEntries.Count > 0)
-        {
-            _statusLbl.Text = string.Format(
-                UiStrings.T(UiLang, "StatusFormat"),
-                _filteredEntries.Count,
-                _allEntries.Count,
-                _overrides.CountAll(),
-                _loadedSourcesDesc);
-        }
+        UpdateStatusBar();
 
         _listView.Invalidate();
     }
@@ -601,6 +613,8 @@ public sealed class MainForm : Form
             var result = await Task.Run(() => BuildIndexData());
             _bhd5 = result.Bhd5;
             _oodle = result.Oodle;
+            _mergedArchives = result.MergedArchives;
+            _conflicts = result.Conflicts;
             _allEntries = result.Entries;
             _entryMap = result.EntryMap;
             _sameTextGroups = result.SameTextGroups;
@@ -611,12 +625,17 @@ public sealed class MainForm : Form
             _dirtyEditor = false;
             _dirtyLbl.Text = "";
             _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+            _conflictInfoLbl.Visible = false;
             _origBox.Text = "";
             _suppressDirty = true;
             _editBox.Text = "";
             _suppressDirty = false;
             _relatedPanel.Visible = false;
             _syncCopiesChk.Visible = false;
+
+            if (_conflicts.Count == 0)
+                _onlyConflictsChk.Checked = false;
+            _onlyConflictsChk.Visible = _conflicts.Count > 0;
 
             RefreshCategoryCombo();
             UpdateEditedCounter();
@@ -637,6 +656,8 @@ public sealed class MainForm : Form
     private (
         Bhd5Reader? Bhd5,
         OodleNative? Oodle,
+        Dictionary<string, MergedArchive> MergedArchives,
+        Dictionary<(string, string, int), MergeConflict> Conflicts,
         List<EntryRecord> Entries,
         Dictionary<(string, string, int), EntryRecord> EntryMap,
         Dictionary<(string, string, string), List<int>> SameTextGroups,
@@ -657,22 +678,27 @@ public sealed class MainForm : Form
             bhd5 = Bhd5Reader.Open(gameDir);
         }
 
-        var loaded = new Dictionary<string, Dictionary<string, Dictionary<int, string>>>();
+        var mergedArchives = new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new Dictionary<(string, string, int), MergeConflict>();
+        var layerOrder = new List<string>();
 
         foreach (string key in new[] { "item", "menu" })
         {
-            ArchiveSource? src = ModProject.ResolveArchiveSource(_cfg, bhd5, _cfg.Language, key);
-            if (src is not null)
+            MergedArchive? merged = ModProject.LoadMergedArchive(_cfg, bhd5, oodle, _cfg.Language, key);
+            if (merged is not null && merged.Fmgs.Count > 0)
             {
-                loaded[key] = Bnd4Fmg.LoadArchiveFmgs(src.RawBytes, oodle);
-            }
-            else
-            {
-                loaded[key] = new Dictionary<string, Dictionary<int, string>>();
+                mergedArchives[key] = merged;
+                foreach (var (ck, cv) in merged.Conflicts)
+                    conflicts[(key, ck.FmgName, ck.Tid)] = cv;
+                foreach (string layer in merged.ActiveLayers)
+                {
+                    if (!layerOrder.Contains(layer, StringComparer.OrdinalIgnoreCase))
+                        layerOrder.Add(layer);
+                }
             }
         }
 
-        if (loaded["item"].Count == 0 && loaded["menu"].Count == 0)
+        if (mergedArchives.Count == 0)
             throw new FileNotFoundException(UiStrings.T(UiLang, "NoSourceError"));
 
         var entries = new List<EntryRecord>(130000);
@@ -681,23 +707,32 @@ public sealed class MainForm : Form
         var infusionCounts = new Dictionary<(string, string, int), int>();
         var presentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (archiveKey, fmgDict) in loaded)
+        foreach (var (archiveKey, merged) in mergedArchives)
         {
+            var fmgDict = merged.Fmgs;
             foreach (var (fmgName, idMap) in fmgDict)
             {
                 presentSet.Add(fmgName);
                 string? family = TextMetadata.GetFamilyForFmg(fmgName);
+                var (_, dlcSuffix) = TextMetadata.SplitDlcSuffix(fmgName);
                 Dictionary<int, string>? nameTable = null;
-                string? nameFmg = null;
+                Dictionary<int, string>? baseNameTable = null;
+                string? resolvedNameFmg = null;
                 if (family is not null)
                 {
-                    nameFmg = TextMetadata.PairedFamilies[family].NameFmg;
-                    fmgDict.TryGetValue(nameFmg, out nameTable);
+                    string baseNameFmg = TextMetadata.PairedFamilies[family].NameFmg;
+                    string dlcNameFmg = TextMetadata.ApplyDlcSuffix(baseNameFmg, dlcSuffix);
+                    if (fmgDict.TryGetValue(dlcNameFmg, out nameTable))
+                        resolvedNameFmg = dlcNameFmg;
+                    fmgDict.TryGetValue(baseNameFmg, out baseNameTable);
+                    if (nameTable is null && baseNameTable is not null)
+                    {
+                        nameTable = baseNameTable;
+                        resolvedNameFmg = baseNameFmg;
+                    }
                 }
 
-                bool isWeaponCopyFmg =
-                    string.Equals(fmgName, "WeaponCaption.fmg", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(fmgName, "WeaponInfo.fmg", StringComparison.OrdinalIgnoreCase);
+                bool isWeaponCopyFmg = TextMetadata.IsWeaponCopyFmg(fmgName);
 
                 if (isWeaponCopyFmg)
                 {
@@ -728,11 +763,10 @@ public sealed class MainForm : Form
                     sibs.Add(tid);
 
                     string linkedName = "";
-                    if (nameTable is not null && !string.Equals(fmgName, nameFmg, StringComparison.OrdinalIgnoreCase))
+                    if (nameTable is not null && !string.Equals(fmgName, resolvedNameFmg, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!nameTable.TryGetValue(tid, out linkedName!) && tid % 10000 != 0)
-                            nameTable.TryGetValue((tid / 10000) * 10000, out linkedName!);
-                        linkedName ??= "";
+                        if (!TryResolveItemName(nameTable, tid, out linkedName) && baseNameTable is not null && baseNameTable != nameTable)
+                            TryResolveItemName(baseNameTable, tid, out linkedName);
                     }
 
                     bool isInfDup = false;
@@ -743,6 +777,9 @@ public sealed class MainForm : Form
                             isInfDup = true;
                     }
 
+                    string srcLabel = merged.EntrySources.TryGetValue((fmgName, tid), out string? sl) ? sl : "Vanilla";
+                    merged.Conflicts.TryGetValue((fmgName, tid), out MergeConflict? conflict);
+
                     string ov = GetOverride(archiveKey, fmgName, tid) ?? "";
                     var rec = new EntryRecord
                     {
@@ -752,8 +789,10 @@ public sealed class MainForm : Form
                         OrigText = orig,
                         LinkedName = linkedName,
                         IsInfusionDuplicate = isInfDup,
-                        IsPlaceholder = TextMetadata.IsPlaceholderText(orig),
-                        SearchBlob = TextMetadata.NormalizeSearch($"{tid} {linkedName} {orig} {ov}"),
+                        IsPlaceholder = TextMetadata.IsPlaceholderText(orig, tid),
+                        SourceLabel = srcLabel,
+                        Conflict = conflict,
+                        SearchBlob = TextMetadata.NormalizeSearch($"{tid} {linkedName} {srcLabel} {orig} {ov}"),
                     };
                     entries.Add(rec);
                     entryMap[rec.Key] = rec;
@@ -773,11 +812,23 @@ public sealed class MainForm : Form
             return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
         });
 
-        var orderedPresent = TextMetadata.FmgSortOrder.Where(presentSet.Contains).ToList();
-        orderedPresent.AddRange(presentSet.Except(orderedPresent, StringComparer.OrdinalIgnoreCase).OrderBy(x => x));
+        var orderedPresent = presentSet
+            .OrderBy(TextMetadata.GetFmgOrder)
+            .ThenBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        string desc = string.IsNullOrWhiteSpace(_cfg.ModOverlayDir) ? "Vanilla Data0.bdt" : "Mod Overlay + Vanilla";
-        return (bhd5, oodle, entries, entryMap, sameTextGroups, orderedPresent, desc);
+        string desc = layerOrder.Count > 0 ? string.Join(" + ", layerOrder) : "Vanilla Data0.bdt";
+        return (bhd5, oodle, mergedArchives, conflicts, entries, entryMap, sameTextGroups, orderedPresent, desc);
+    }
+
+    private static bool TryResolveItemName(Dictionary<int, string> nameTable, int tid, out string name)
+    {
+        if (nameTable.TryGetValue(tid, out name!))
+            return true;
+        if (tid % 10000 != 0 && nameTable.TryGetValue((tid / 10000) * 10000, out name!))
+            return true;
+        name = "";
+        return false;
     }
 
     private void RefreshCategoryCombo()
@@ -837,13 +888,27 @@ public sealed class MainForm : Form
 
         if (_entryMap.TryGetValue((archive, fmgName, tid), out var rec))
         {
-            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.Tid} {rec.LinkedName} {rec.OrigText} {newText ?? ""}");
+            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.Tid} {rec.LinkedName} {rec.SourceLabel} {rec.OrigText} {newText ?? ""}");
         }
     }
 
     private void UpdateEditedCounter()
     {
         _onlyEditedChk.Text = string.Format(UiStrings.T(UiLang, "OnlyEdited"), _overrides.CountAll());
+        _onlyConflictsChk.Text = string.Format(UiStrings.T(UiLang, "OnlyConflicts"), _conflicts.Count);
+    }
+
+    private void UpdateStatusBar()
+    {
+        if (_allEntries.Count > 0)
+        {
+            _statusLbl.Text = string.Format(
+                UiStrings.T(UiLang, "StatusFormat"),
+                _filteredEntries.Count,
+                _allEntries.Count,
+                _overrides.CountAll(),
+                _loadedSourcesDesc);
+        }
     }
 
     private void ApplyFilter()
@@ -856,6 +921,7 @@ public sealed class MainForm : Form
             : null;
 
         bool onlyEdited = _onlyEditedChk.Checked;
+        bool onlyConflicts = _onlyConflictsChk.Checked;
         bool hideInfusions = _hideInfusionsChk.Checked;
         bool hidePlaceholders = _hidePlaceholdersChk.Checked;
 
@@ -868,9 +934,11 @@ public sealed class MainForm : Form
             bool isEdited = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
             if (onlyEdited && !isEdited)
                 continue;
-            if (hideInfusions && rec.IsInfusionDuplicate && !isEdited)
+            if (onlyConflicts && rec.Conflict is null)
                 continue;
-            if (hidePlaceholders && rec.IsPlaceholder && !isEdited)
+            if (hideInfusions && rec.IsInfusionDuplicate && !isEdited && rec.Conflict is null)
+                continue;
+            if (hidePlaceholders && rec.IsPlaceholder && !isEdited && rec.Conflict is null)
                 continue;
 
             if (tokens.Length > 0)
@@ -893,13 +961,7 @@ public sealed class MainForm : Form
         _filteredEntries = matches;
         _listView.VirtualListSize = _filteredEntries.Count;
         _listView.Invalidate();
-
-        _statusLbl.Text = string.Format(
-            UiStrings.T(UiLang, "StatusFormat"),
-            _filteredEntries.Count,
-            _allEntries.Count,
-            _overrides.CountAll(),
-            _loadedSourcesDesc);
+        UpdateStatusBar();
     }
 
     private void OnRetrieveVirtualItem(object? sender, RetrieveVirtualItemEventArgs e)
@@ -916,13 +978,16 @@ public sealed class MainForm : Form
         if (displayTxt.Length > 220)
             displayTxt = displayTxt[..220];
 
-        var item = new ListViewItem(isEdited ? "★" : "");
+        string badge = isEdited ? "★" : (rec.Conflict is not null ? "!" : "");
+        var item = new ListViewItem(badge);
         item.SubItems.Add(TextMetadata.GetFmgLabel(rec.FmgName, UiLang));
         item.SubItems.Add(rec.Tid.ToString());
         item.SubItems.Add(rec.LinkedName);
         item.SubItems.Add(displayTxt);
         if (isEdited)
             item.ForeColor = DarkTheme.FgEdited;
+        else if (rec.Conflict is not null)
+            item.ForeColor = DarkTheme.FgConflict;
         e.Item = item;
     }
 
@@ -962,16 +1027,37 @@ public sealed class MainForm : Form
         }
     }
 
+    private void UpdateEntryHeaderAndConflict(EntryRecord rec)
+    {
+        string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
+        if (!string.IsNullOrEmpty(rec.LinkedName))
+            title += $" — {rec.LinkedName}";
+        if (!string.IsNullOrEmpty(rec.SourceLabel) && !string.Equals(rec.SourceLabel, "Vanilla", StringComparison.OrdinalIgnoreCase))
+            title += $"  [{rec.SourceLabel}]";
+        _headerLbl.Text = title;
+
+        if (rec.Conflict is not null)
+        {
+            _conflictInfoLbl.Text = string.Format(
+                UiStrings.T(UiLang, "ConflictBanner"),
+                rec.Conflict.PreviousMod,
+                rec.Conflict.WinnerMod);
+            _conflictInfoLbl.Visible = true;
+        }
+        else
+        {
+            _conflictInfoLbl.Text = "";
+            _conflictInfoLbl.Visible = false;
+        }
+    }
+
     private void LoadEntryIntoEditor((string Archive, string FmgName, int Tid) key)
     {
         if (!_entryMap.TryGetValue(key, out var rec))
             return;
         _selectedKey = key;
 
-        string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
-        if (!string.IsNullOrEmpty(rec.LinkedName))
-            title += $" — {rec.LinkedName}";
-        _headerLbl.Text = title;
+        UpdateEntryHeaderAndConflict(rec);
         RefreshRelatedTabs(rec);
 
         _origBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
@@ -1013,11 +1099,16 @@ public sealed class MainForm : Form
         string? family = TextMetadata.GetFamilyForFmg(rec.FmgName);
         if (family is not null && TextMetadata.PairedFamilies.TryGetValue(family, out var famInfo))
         {
+            var (_, dlcSuffix) = TextMetadata.SplitDlcSuffix(rec.FmgName);
             bool any = false;
-            foreach (var (tabFmg, tabKey) in famInfo.Tabs)
+            foreach (var (tabBaseFmg, tabKey) in famInfo.Tabs)
             {
-                if (!_entryMap.TryGetValue((rec.Archive, tabFmg, rec.Tid), out var targetRec) && rec.Tid % 10000 != 0)
-                    _entryMap.TryGetValue((rec.Archive, tabFmg, (rec.Tid / 10000) * 10000), out targetRec);
+                string tabDlcFmg = TextMetadata.ApplyDlcSuffix(tabBaseFmg, dlcSuffix);
+                if (!TryFindTargetRec(rec.Archive, tabDlcFmg, rec.Tid, out var targetRec) &&
+                    !string.Equals(tabDlcFmg, tabBaseFmg, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryFindTargetRec(rec.Archive, tabBaseFmg, rec.Tid, out targetRec);
+                }
 
                 if (targetRec is null)
                     continue;
@@ -1042,6 +1133,16 @@ public sealed class MainForm : Form
         }
     }
 
+    private bool TryFindTargetRec(string archive, string fmgName, int tid, out EntryRecord? targetRec)
+    {
+        if (_entryMap.TryGetValue((archive, fmgName, tid), out targetRec))
+            return true;
+        if (tid % 10000 != 0 && _entryMap.TryGetValue((archive, fmgName, (tid / 10000) * 10000), out targetRec))
+            return true;
+        targetRec = null;
+        return false;
+    }
+
     private void OnEditBoxChanged(object? sender, EventArgs e)
     {
         if (_suppressDirty || _selectedKey is null)
@@ -1060,18 +1161,9 @@ public sealed class MainForm : Form
         }
 
         string cur = _editBox.Text.Replace("\r\n", "\n");
-        var origTags = TextMetadata.ExtractTags(rec.OrigText);
-        var curTags = TextMetadata.ExtractTags(cur);
-
-        var warnings = new List<string>();
-        var missing = origTags.Where(t => curTags.Count(c => c == t) < origTags.Count(o => o == t)).Distinct().Take(3).ToList();
-        if (missing.Count > 0)
-            warnings.Add(string.Format(UiStrings.T(UiLang, "TagMissingWarn"), string.Join(", ", missing)));
-
-        if (cur.Count(c => c == '<') != cur.Count(c => c == '>'))
-            warnings.Add(UiStrings.T(UiLang, "TagBracketWarn"));
-
-        _tagWarnLbl.Text = string.Join(" | ", warnings);
+        var report = TextValidator.Validate(rec.OrigText, cur, UiLang);
+        _tagWarnLbl.ForeColor = report.HasCrashRisk ? DarkTheme.FgError : DarkTheme.FgWarn;
+        _tagWarnLbl.Text = string.Join(" | ", report.Issues.Select(i => i.Message));
     }
 
     private void SaveCurrentEntry()
@@ -1097,6 +1189,7 @@ public sealed class MainForm : Form
         bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
         _dirtyLbl.Text = editedNow ? UiStrings.T(UiLang, "Saved") : UiStrings.T(UiLang, "ResetDone");
         UpdateEditedCounter();
+        UpdateStatusBar();
         _listView.Invalidate();
     }
 
@@ -1130,6 +1223,7 @@ public sealed class MainForm : Form
         _dirtyLbl.Text = "";
         RefreshTagWarning();
         UpdateEditedCounter();
+        UpdateStatusBar();
         _listView.Invalidate();
     }
 
@@ -1183,11 +1277,29 @@ public sealed class MainForm : Form
         if (!ConfirmDiscardUnsaved())
             return false;
 
+        var crashRisks = CollectBuildCrashRisks();
+        if (crashRisks.Count > 0)
+        {
+            string preview = string.Join(Environment.NewLine, crashRisks.Take(6));
+            if (crashRisks.Count > 6)
+                preview += $"{Environment.NewLine}... (+{crashRisks.Count - 6})";
+            string prompt = string.Format(UiStrings.T(UiLang, "BuildSafetyPrompt"), crashRisks.Count, preview);
+            DialogResult safetyRes = MessageBox.Show(
+                this,
+                prompt,
+                UiStrings.T(UiLang, "BuildSafetyTitle"),
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (safetyRes != DialogResult.Yes)
+                return false;
+        }
+
         _statusLbl.Text = UiStrings.T(UiLang, "Building");
         Cursor = Cursors.WaitCursor;
         try
         {
-            var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle);
+            var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle, preloadedMerged: _mergedArchives);
             _hasUnbuiltChanges = false;
             UpdateBuildButtonText();
             string outDir = Path.GetDirectoryName(results[0].OutputPath) ?? ModProject.ResolveOutputDir(_cfg);
@@ -1210,6 +1322,31 @@ public sealed class MainForm : Form
         {
             Cursor = Cursors.Default;
         }
+    }
+
+    private List<string> CollectBuildCrashRisks()
+    {
+        var list = new List<string>();
+        foreach (string archKey in new[] { "item", "menu" })
+        {
+            foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(archKey))
+            {
+                foreach (var (tidStr, ovText) in idMap)
+                {
+                    if (!int.TryParse(tidStr, out int tid))
+                        continue;
+                    if (!_entryMap.TryGetValue((archKey, fmgName, tid), out var rec))
+                        continue;
+                    var report = TextValidator.Validate(rec.OrigText, ovText, UiLang);
+                    foreach (var issue in report.Issues)
+                    {
+                        if (issue.Severity == ValidationSeverity.CrashRisk)
+                            list.Add($"• {fmgName} #{tid}: {issue.Message}");
+                    }
+                }
+            }
+        }
+        return list;
     }
 
     private void OpenOutputFolder()

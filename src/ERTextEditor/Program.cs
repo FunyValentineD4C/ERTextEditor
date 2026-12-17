@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using ERTextEditor.Core;
 using ERTextEditor.UI;
 
@@ -47,7 +49,7 @@ internal static class Program
             var summaries = ModProject.BuildMod(cfg, overrides, bhd5, oodle);
             foreach (var s in summaries)
             {
-                Console.WriteLine($"Built {s.ArchiveKey}: {s.AppliedCount} edit(s) [{s.SourceAlgo} -> {s.OutputAlgo}], bytes={s.ByteSize}, path={s.OutputPath}");
+                Console.WriteLine($"Built {s.ArchiveKey}: {s.AppliedCount} edit(s) [{s.SourceAlgo} -> {s.OutputAlgo}], layers={s.MergedLayerCount}, bytes={s.ByteSize}, path={s.OutputPath}");
             }
             return 0;
         }
@@ -100,15 +102,40 @@ internal static class Program
                 if (!loc.Tabs.ContainsKey(k))
                     throw new InvalidDataException($"Locale '{locInfo.Code}' missing tab key '{k}'.");
         }
-        if (!UpdateService.IsVersionNewer("v1.1.0", new Version(1, 0, 2)))
-            throw new InvalidOperationException("IsVersionNewer failed on v1.1.0 > 1.0.2");
-        if (UpdateService.IsVersionNewer("1.0.2", new Version(1, 1, 0)))
-            throw new InvalidOperationException("IsVersionNewer failed on 1.0.2 <= 1.1.0");
-        if (!UpdateService.IsVersionNewer("v1.1.1", new Version(1, 1, 0)))
-            throw new InvalidOperationException("IsVersionNewer failed on v1.1.1 > 1.1.0");
-        Console.WriteLine($"Validated {Localization.Locales.Count} embedded UI locales and UpdateService version checks.");
+        if (!UpdateService.IsVersionNewer("v1.2.0", new Version(1, 1, 1)))
+            throw new InvalidOperationException("IsVersionNewer failed on v1.2.0 > 1.1.1");
+        if (UpdateService.IsVersionNewer("1.1.1", new Version(1, 2, 0)))
+            throw new InvalidOperationException("IsVersionNewer failed on 1.1.1 <= 1.2.0");
+        Console.WriteLine($"Validated {Localization.Locales.Count} embedded UI locales and UpdateService checks.");
 
-        // 1. Verify direct Vanilla BHD5/BDT reading across multiple scripts (RU, EN, ZH, JP)
+        // 1. Validate DLC01/02 metadata helpers & TextValidator crash-risk detection
+        if (!TextMetadata.GetFmgLabel("WeaponName_dlc02.fmg", "en").EndsWith("[DLC2]", StringComparison.Ordinal))
+            throw new InvalidOperationException("Expected [DLC2] label suffix for WeaponName_dlc02.fmg.");
+        if (TextMetadata.GetFamilyForFmg("WeaponCaption_dlc02.fmg") != "Weapon" || !TextMetadata.IsWeaponCopyFmg("WeaponCaption_dlc02.fmg"))
+            throw new InvalidOperationException("DLC02 family or IsWeaponCopyFmg lookup failed.");
+        if (!TextMetadata.IsPlaceholderText("ERR dummy", int.MaxValue))
+            throw new InvalidOperationException("Expected ERR dummy to be treated as placeholder.");
+
+        if (TextValidator.Validate("Deals %d damage (100%%) <?icon@1?>", "Deals %d damage (99%%) <?icon@1?>", "en").HasWarnings)
+            throw new InvalidOperationException("Safe format validation produced unexpected warning.");
+        if (TextValidator.Validate("%null%", "Clean text", "en").HasWarnings)
+            throw new InvalidOperationException("%null% produced false warning.");
+        if (!TextValidator.Validate("Cost: %d", "Cost: %s", "en").HasCrashRisk)
+            throw new InvalidOperationException("%d -> %s must raise CrashRisk.");
+        if (!TextValidator.Validate("Plain", "Oops %s", "en").HasCrashRisk)
+            throw new InvalidOperationException("Extra %s must raise CrashRisk.");
+        if (TextValidator.Validate("HP: %d", "HP: high", "en").Issues.All(i => i.Code != "PrintfMissing"))
+            throw new InvalidOperationException("Missing %d must raise PrintfMissing warning.");
+        if (TextValidator.Validate("<font color='#fff'>Hi</font>", "<font color='#fff'>Hi", "en").Issues.All(i => i.Code != "HtmlFont"))
+            throw new InvalidOperationException("Unclosed <font> must raise HtmlFont warning.");
+        if (!TextValidator.Validate("Hello", "Hello\0World", "en").HasCrashRisk)
+            throw new InvalidOperationException("Embedded NUL must raise CrashRisk.");
+        Console.WriteLine("Validated DLC01/02 metadata helpers and TextValidator crash-risk rules.");
+
+        // 2. Synthetic BND4 edge cases: FMG v1 + LongOffsets (40-byte entries) + non-Unicode ASCII BND4
+        VerifySyntheticBnd4Variants(oodle);
+
+        // 3. Direct Vanilla BHD5/BDT reading across 4 scripts (RU, EN, ZH, JP)
         var expectedRivers = new Dictionary<string, string>
         {
             ["rusru"] = "Реки крови",
@@ -127,7 +154,38 @@ internal static class Program
                 throw new InvalidDataException($"Mismatch for {lang}: got '{actual}', expected '{expectedName}'.");
         }
 
-        // 2. Verify mod overlay + DCX_KRAK build (if --mod provided, else Vanilla)
+        // 4. Real-world mod overlay / 3-way merge check (e.g. ERR mod + zz_NightreignRevive)
+        if (!string.IsNullOrWhiteSpace(modDir))
+        {
+            var realCfg = new AppConfig
+            {
+                GameDir = gameDir,
+                ModOverlayDir = modDir,
+                OutputDir = outDir,
+                Language = "rusru",
+                Compression = "krak",
+            };
+            var mergedItem = ModProject.LoadMergedArchive(realCfg, bhd5, oodle, "rusru", "item")
+                ?? throw new InvalidDataException("Expected merged item archive.");
+            var mergedMenu = ModProject.LoadMergedArchive(realCfg, bhd5, oodle, "rusru", "menu")
+                ?? throw new InvalidDataException("Expected merged menu archive.");
+
+            if (mergedItem.Fmgs.TryGetValue("WeaponName_dlc02.fmg", out var dlc02Weapons) && dlc02Weapons.Count > 1)
+                throw new InvalidDataException("ERR consolidated WeaponName_dlc02.fmg was unexpectedly overwritten.");
+
+            if (modDir.Contains("NightreignRevive", StringComparison.OrdinalIgnoreCase) &&
+                (!mergedMenu.Fmgs["EventTextForTalk.fmg"].ContainsKey(22000003) ||
+                 !mergedMenu.Fmgs["TutorialTitle.fmg"].ContainsKey(7510004)))
+            {
+                throw new InvalidDataException("NightreignRevive additions missing after 3-way merge.");
+            }
+            Console.WriteLine($"Real multi-mod merge ok: item layers=[{string.Join(", ", mergedItem.ActiveLayers)}], menu layers=[{string.Join(", ", mergedMenu.ActiveLayers)}], menuConflicts={mergedMenu.Conflicts.Count}");
+        }
+
+        // 5. Synthetic 2-mod 3-way merge + conflict detection + legacy pre-1.12 migration tests
+        VerifySyntheticMultiModAndLegacyMigration(bhd5, oodle, gameDir, outDir);
+
+        // 6. End-to-end KRAK build + round-trip
         var cfg = new AppConfig
         {
             GameDir = gameDir,
@@ -143,13 +201,197 @@ internal static class Program
         var summaries = ModProject.BuildMod(cfg, ov, bhd5, oodle, outDir);
         foreach (var s in summaries)
         {
-            Console.WriteLine($"Built {s.ArchiveKey}: {s.SourceAlgo} -> {s.OutputAlgo}, applied={s.AppliedCount}, bytes={s.ByteSize}, path={s.OutputPath}");
+            Console.WriteLine($"Built {s.ArchiveKey}: {s.SourceAlgo} -> {s.OutputAlgo}, applied={s.AppliedCount}, layers={s.MergedLayerCount}, bytes={s.ByteSize}, path={s.OutputPath}");
             if (s.OutputAlgo != "KRAK")
                 throw new InvalidDataException($"Expected KRAK output, got {s.OutputAlgo}");
         }
 
         Console.WriteLine("SELF-TEST PASSED");
         return 0;
+    }
+
+    private static void VerifySyntheticBnd4Variants(OodleNative oodle)
+    {
+        // Build a synthetic FMG v1 blob
+        byte[] fmgV1 = BuildSyntheticFmgV1(new Dictionary<int, string> { [100] = "V1 Entry" });
+        var parsedV1 = Bnd4Fmg.ParseFmg(fmgV1);
+        if (!parsedV1.TryGetValue(100, out string? v1Text) || v1Text != "V1 Entry")
+            throw new InvalidDataException("FMG v1 parsing failed.");
+
+        // Build an uncompressed non-Unicode BND4 with 64-bit long data offsets (rawFmt = 0x2E | 0x10 = 0x3E, bitBigEndian=0)
+        byte[] rawBnd = BuildSyntheticBnd4AsciiLongOffsets("TestTable.fmg", fmgV1);
+        var loaded = Bnd4Fmg.LoadArchiveFmgs(rawBnd, oodle);
+        if (!loaded.TryGetValue("TestTable.fmg", out var tbl) || tbl[100] != "V1 Entry")
+            throw new InvalidDataException("Non-Unicode LongOffsets BND4 load failed.");
+
+        var patchRes = Bnd4Fmg.PatchMsgBnd(
+            rawBnd,
+            new Dictionary<string, Dictionary<int, string>> { ["TestTable.fmg"] = new() { [100] = "Patched V2" } },
+            oodle,
+            preferKrak: true);
+        var reparsed = Bnd4Fmg.LoadArchiveFmgs(patchRes.OutputBytes, oodle);
+        if (reparsed["TestTable.fmg"][100] != "Patched V2")
+            throw new InvalidDataException("Patched synthetic LongOffsets BND4 verification failed.");
+        Console.WriteLine("Validated FMG v1 + non-Unicode + 64-bit LongOffsets BND4 round-trip.");
+    }
+
+    private static void VerifySyntheticMultiModAndLegacyMigration(
+        Bhd5Reader bhd5,
+        OodleNative oodle,
+        string gameDir,
+        string outDir)
+    {
+        if (!bhd5.TryReadMsgArchive("engus", "item", out byte[] vanillaRaw, out _))
+            throw new FileNotFoundException("Missing engus vanilla item archive.");
+
+        string synthRoot = Path.Combine(outDir, "_synth_mods");
+        string modADir = Path.Combine(synthRoot, "ModA");
+        string modBDir = Path.Combine(synthRoot, "ModB");
+        string legacyDir = Path.Combine(synthRoot, "LegacyMod");
+        Directory.CreateDirectory(Path.Combine(modADir, "msg", "engus"));
+        Directory.CreateDirectory(Path.Combine(modBDir, "msg", "engus"));
+        Directory.CreateDirectory(Path.Combine(legacyDir, "msg", "engus"));
+
+        var patchA = Bnd4Fmg.PatchMsgBnd(
+            vanillaRaw,
+            new Dictionary<string, Dictionary<int, string>>
+            {
+                ["WeaponName.fmg"] = new() { [9040000] = "ModA Sword", [1000000] = "Shared ModA" },
+            },
+            oodle,
+            preferKrak: true);
+        File.WriteAllBytes(Path.Combine(modADir, "msg", "engus", "item_dlc02.msgbnd.dcx"), patchA.OutputBytes);
+
+        var patchB = Bnd4Fmg.PatchMsgBnd(
+            vanillaRaw,
+            new Dictionary<string, Dictionary<int, string>>
+            {
+                ["WeaponName.fmg"] = new() { [1010000] = "ModB Dagger", [1000000] = "Shared ModB" },
+            },
+            oodle,
+            preferKrak: true);
+        File.WriteAllBytes(Path.Combine(modBDir, "msg", "engus", "item_dlc02.msgbnd.dcx"), patchB.OutputBytes);
+
+        var mergeCfg = new AppConfig
+        {
+            GameDir = gameDir,
+            ModOverlayDir = $"{modADir};{modBDir}",
+            OutputDir = outDir,
+            Language = "engus",
+            Compression = "krak",
+        };
+        var merged = ModProject.LoadMergedArchive(mergeCfg, bhd5, oodle, "engus", "item")
+            ?? throw new InvalidDataException("Synthetic 2-mod merge returned null.");
+
+        if (merged.Fmgs["WeaponName.fmg"][9040000] != "ModA Sword")
+            throw new InvalidDataException("3-way merge lost ModA-only edit!");
+        if (merged.Fmgs["WeaponName.fmg"][1010000] != "ModB Dagger")
+            throw new InvalidDataException("3-way merge lost ModB-only edit!");
+        if (merged.Fmgs["WeaponName.fmg"][1000000] != "Shared ModB")
+            throw new InvalidDataException("3-way merge did not let ModB win overlapping edit!");
+        if (!merged.Conflicts.ContainsKey(("WeaponName.fmg", 1000000)))
+            throw new InvalidDataException("3-way merge failed to record conflict on WeaponName#1000000.");
+
+        // Legacy pre-1.12 mod migration test (item.msgbnd.dcx -> item_dlc02.msgbnd.dcx)
+        var patchLegacy = Bnd4Fmg.PatchMsgBnd(
+            vanillaRaw,
+            new Dictionary<string, Dictionary<int, string>>
+            {
+                ["WeaponName.fmg"] = new() { [9040000] = "Legacy Sword" },
+            },
+            oodle,
+            preferKrak: true);
+        File.WriteAllBytes(Path.Combine(legacyDir, "msg", "engus", "item.msgbnd.dcx"), patchLegacy.OutputBytes);
+
+        var legacyCfg = new AppConfig
+        {
+            GameDir = gameDir,
+            ModOverlayDir = legacyDir,
+            OutputDir = outDir,
+            Language = "engus",
+            Compression = "krak",
+        };
+        var migrated = ModProject.LoadMergedArchive(legacyCfg, bhd5, oodle, "engus", "item")
+            ?? throw new InvalidDataException("Legacy migration returned null.");
+        if (migrated.OutputFileName != "item_dlc02.msgbnd.dcx" ||
+            migrated.Fmgs["WeaponName.fmg"][9040000] != "Legacy Sword" ||
+            migrated.Fmgs["WeaponName.fmg"].Count < 100)
+        {
+            throw new InvalidDataException("Legacy item.msgbnd.dcx -> item_dlc02.msgbnd.dcx migration failed.");
+        }
+
+        Console.WriteLine("Validated synthetic 3-way merge, conflict tracking, and legacy mod migration.");
+    }
+
+    private static byte[] BuildSyntheticFmgV1(Dictionary<int, string> entries)
+    {
+        var sorted = entries.OrderBy(kv => kv.Key).ToList();
+        int minHeader = 0x1C;
+        int rangesOff = minHeader;
+        int strOffTbl = rangesOff + sorted.Count * 12;
+        int strDataStart = strOffTbl + sorted.Count * 4;
+
+        using var blobMs = new MemoryStream();
+        var offsets = new int[sorted.Count];
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            offsets[i] = strDataStart + (int)blobMs.Position;
+            byte[] utf16 = Encoding.Unicode.GetBytes(sorted[i].Value);
+            blobMs.Write(utf16);
+            blobMs.WriteByte(0);
+            blobMs.WriteByte(0);
+        }
+
+        int totalSize = strDataStart + (int)blobMs.Length;
+        byte[] data = new byte[totalSize];
+        data[0x02] = 1; // v1
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x04, 4), totalSize);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x0C, 4), sorted.Count);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x10, 4), sorted.Count);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x14, 4), strOffTbl);
+
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            int rp = rangesOff + i * 12;
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(rp, 4), i);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(rp + 4, 4), sorted[i].Key);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(rp + 8, 4), sorted[i].Key);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(strOffTbl + i * 4, 4), offsets[i]);
+        }
+        blobMs.ToArray().CopyTo(data, strDataStart);
+        return data;
+    }
+
+    private static byte[] BuildSyntheticBnd4AsciiLongOffsets(string fileName, byte[] blob)
+    {
+        byte[] nameBytes = Encoding.UTF8.GetBytes(fileName + "\0");
+        int headerSize = 0x40;
+        int entryHeaderSize = 40; // flags(8)+compSize(8)+uncompSize(8)+longOffset(8)+id(4)+nameOffset(4)
+        int nameOffset = headerSize + entryHeaderSize;
+        int dataStart = ((nameOffset + nameBytes.Length + 15) / 16) * 16;
+
+        byte[] bnd = new byte[dataStart + blob.Length];
+        "BND4"u8.CopyTo(bnd.AsSpan(0, 4));
+        bnd[0x0A] = 0; // bitBigEndian = false
+        BinaryPrimitives.WriteInt32LittleEndian(bnd.AsSpan(0x0C, 4), 1);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(0x10, 8), headerSize);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(0x20, 8), entryHeaderSize);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(0x28, 8), dataStart);
+        bnd[0x30] = 0; // Unicode = false (UTF-8/ASCII)
+        bnd[0x31] = 0x3E; // IDs | Names1 | Names2 | LongOffsets | Compression
+
+        int o = headerSize;
+        bnd[o] = 0x40;
+        BinaryPrimitives.WriteInt32LittleEndian(bnd.AsSpan(o + 4, 4), -1);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(o + 8, 8), blob.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(o + 16, 8), blob.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(bnd.AsSpan(o + 24, 8), dataStart);
+        BinaryPrimitives.WriteInt32LittleEndian(bnd.AsSpan(o + 32, 4), 10);
+        BinaryPrimitives.WriteInt32LittleEndian(bnd.AsSpan(o + 36, 4), nameOffset);
+
+        nameBytes.CopyTo(bnd, nameOffset);
+        blob.CopyTo(bnd, dataStart);
+        return bnd;
     }
 
     private static string? GetArg(string[] args, string flag)

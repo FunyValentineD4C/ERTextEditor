@@ -10,6 +10,7 @@
     "Category": "Categoria:",
     "AllCategories": "Todas as categorias",
     "OnlyEdited": "Somente editados ({0})",
+    "OnlyConflicts": "Conflitos ({0})",
     "HideInfusions": "Ocultar cópias de afinidades",
     "HidePlaceholders": "Ocultar placeholders",
     "BuildMod": "Compilar Mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "Falha na verificação SHA-256 do pacote de atualização baixado.",
     "UpdateDownloading": "Baixando atualização do GitHub...",
     "UpdateExtracting": "Verificando e extraindo atualização...",
-    "UpdateRestarting": "Aplicando atualização e reiniciando..."
+    "UpdateRestarting": "Aplicando atualização e reiniciando...",
+    "SourceLabel": "Origem",
+    "ConflictBanner": "Conflito de mesclagem ({0} vs {1}) — ativo: {1}",
+    "PrintfCrashError": "RISCO DE CRASH: marcadores incompatíveis (original: {0}, novo: {1})",
+    "PrintfMissingWarn": "Aviso: marcador(es) removido(s): {0}",
+    "HtmlTagWarn": "Aviso: tag <font> não fechada",
+    "NullCharError": "RISCO DE CRASH: o texto contém caractere nulo proibido",
+    "BuildSafetyTitle": "Possível risco de crash detectado",
+    "BuildSafetyPrompt": "Encontradas {0} edições com erros perigosos de formato (%s/%d) que podem fechar o Elden Ring:\n\n{1}\n\nCompilar mesmo assim?"
   },
   "fmg": {
     "WeaponName.fmg": "Armas — Nomes",

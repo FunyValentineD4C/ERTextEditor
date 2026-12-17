@@ -10,6 +10,7 @@
     "Category": "Kategorie:",
     "AllCategories": "Alle Kategorien",
     "OnlyEdited": "Nur bearbeitete ({0})",
+    "OnlyConflicts": "Konflikte ({0})",
     "HideInfusions": "Waffen-Affinitätskopien ausblenden",
     "HidePlaceholders": "Platzhalter ausblenden",
     "BuildMod": "Mod erstellen",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "SHA-256-Prüfung für das heruntergeladene Update-Paket fehlgeschlagen.",
     "UpdateDownloading": "Update wird von GitHub heruntergeladen...",
     "UpdateExtracting": "Update wird geprüft und entpackt...",
-    "UpdateRestarting": "Update wird angewendet und neu gestartet..."
+    "UpdateRestarting": "Update wird angewendet und neu gestartet...",
+    "SourceLabel": "Quelle",
+    "ConflictBanner": "Merge-Konflikt ({0} vs {1}) — aktiv: {1}",
+    "PrintfCrashError": "ABSTURZRISIKO: Platzhalter-Konflikt (Original: {0}, Neu: {1})",
+    "PrintfMissingWarn": "Warnung: Platzhalter entfernt: {0}",
+    "HtmlTagWarn": "Warnung: nicht geschlossenes <font>-Tag",
+    "NullCharError": "ABSTURZRISIKO: Text enthält verbotenes Nullzeichen",
+    "BuildSafetyTitle": "Mögliches Absturzrisiko erkannt",
+    "BuildSafetyPrompt": "{0} Bearbeitung(en) mit gefährlichen Format-Platzhalter-Fehlern (%s/%d) gefunden, die Elden Ring zum Absturz bringen können:\n\n{1}\n\nTrotzdem erstellen?"
   },
   "fmg": {
     "WeaponName.fmg": "Waffen — Namen",

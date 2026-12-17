@@ -12,15 +12,140 @@ public static class Bnd4Fmg
         string OutputAlgo,
         List<string> TouchedFmgs);
 
+    private readonly struct Bnd4Layout
+    {
+        public readonly int FileCount;
+        public readonly long HeaderSize;
+        public readonly long EntryHeaderSize;
+        public readonly long DataStart;
+        public readonly bool UnicodeNames;
+        public readonly bool HasIds;
+        public readonly bool HasNames;
+        public readonly bool HasLongOffsets;
+        public readonly bool HasCompression;
+        public readonly int UncompSizeOffset;
+        public readonly int DataOffsetPos;
+        public readonly int IdOffset;
+        public readonly int NameOffsetPos;
+
+        public Bnd4Layout(byte[] bnd)
+        {
+            ValidateBnd4(bnd);
+            bool bigEndian = bnd[0x09] != 0;
+            if (bigEndian)
+                throw new NotSupportedException("Big-endian BND4 archives are not supported (Elden Ring PC uses little-endian).");
+
+            bool bitBigEndian = bnd[0x0A] != 0;
+            FileCount = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(0x0C, 4));
+            HeaderSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x10, 8));
+            EntryHeaderSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x20, 8));
+            DataStart = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x28, 8));
+            UnicodeNames = bnd[0x30] != 0;
+
+            byte rawFmt = bnd[0x31];
+            byte fmt = bitBigEndian ? ReverseBits(rawFmt) : rawFmt;
+
+            HasIds = (fmt & 0x02) != 0;
+            HasNames = (fmt & (0x04 | 0x08)) != 0;
+            HasLongOffsets = (fmt & 0x10) != 0;
+            HasCompression = (fmt & 0x20) != 0;
+
+            UncompSizeOffset = HasCompression ? 16 : -1;
+            DataOffsetPos = HasCompression ? 24 : 16;
+            int nextPos = DataOffsetPos + (HasLongOffsets ? 8 : 4);
+            IdOffset = HasIds ? nextPos : -1;
+            if (HasIds) nextPos += 4;
+            NameOffsetPos = HasNames ? nextPos : -1;
+            if (HasNames) nextPos += 4;
+
+            if (HeaderSize < 0x40 || EntryHeaderSize < nextPos || DataStart < HeaderSize + FileCount * EntryHeaderSize || DataStart > bnd.Length)
+            {
+                // Fallback to standard Elden Ring BND4 entry layout (36 bytes) if non-standard header flags were set
+                if (EntryHeaderSize >= 36 && HeaderSize >= 0x40 && DataStart >= HeaderSize + FileCount * EntryHeaderSize && DataStart <= bnd.Length)
+                {
+                    HasIds = true;
+                    HasNames = true;
+                    HasLongOffsets = false;
+                    HasCompression = true;
+                    UncompSizeOffset = 16;
+                    DataOffsetPos = 24;
+                    IdOffset = 28;
+                    NameOffsetPos = 32;
+                }
+                else
+                {
+                    throw new InvalidDataException(
+                        $"Invalid BND4 layout: fileCount={FileCount}, headerSize={HeaderSize}, entryHeaderSize={EntryHeaderSize}, dataStart={DataStart}.");
+                }
+            }
+        }
+
+        public (long CompSize, long DataOffset, int EntryId, string FileName) ReadEntryHeader(byte[] bnd, int index)
+        {
+            int o = checked((int)(HeaderSize + index * EntryHeaderSize));
+            long compSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(o + 8, 8));
+            long dataOffset = HasLongOffsets
+                ? BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(o + DataOffsetPos, 8))
+                : BinaryPrimitives.ReadUInt32LittleEndian(bnd.AsSpan(o + DataOffsetPos, 4));
+            int entryId = IdOffset >= 0
+                ? BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(o + IdOffset, 4))
+                : index;
+            string fname;
+            if (NameOffsetPos >= 0)
+            {
+                int nameOffset = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(o + NameOffsetPos, 4));
+                fname = ReadBasename(bnd, nameOffset, UnicodeNames);
+            }
+            else
+            {
+                fname = $"entry_{entryId}.fmg";
+            }
+            return (compSize, dataOffset, entryId, fname);
+        }
+
+        public void WriteEntryHeader(byte[] newHeader, int index, long compSize, long uncompSize, long dataOffset)
+        {
+            int o = checked((int)(HeaderSize + index * EntryHeaderSize));
+            BinaryPrimitives.WriteInt64LittleEndian(newHeader.AsSpan(o + 8, 8), compSize);
+            if (UncompSizeOffset >= 0)
+                BinaryPrimitives.WriteInt64LittleEndian(newHeader.AsSpan(o + UncompSizeOffset, 8), uncompSize);
+            if (HasLongOffsets)
+                BinaryPrimitives.WriteInt64LittleEndian(newHeader.AsSpan(o + DataOffsetPos, 8), dataOffset);
+            else
+                BinaryPrimitives.WriteUInt32LittleEndian(newHeader.AsSpan(o + DataOffsetPos, 4), checked((uint)dataOffset));
+        }
+
+        private static byte ReverseBits(byte b)
+        {
+            byte r = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                r = (byte)((r << 1) | ((b >> i) & 1));
+            }
+            return r;
+        }
+    }
+
     public static Dictionary<string, Dictionary<int, string>> LoadArchiveFmgs(byte[] rawDcx, OodleNative? oodle)
     {
+        return LoadArchiveFmgs(rawDcx, oodle, out _);
+    }
+
+    public static Dictionary<string, Dictionary<int, string>> LoadArchiveFmgs(
+        byte[] rawDcx,
+        OodleNative? oodle,
+        out List<string> fmgNamesInOrder)
+    {
         byte[] bnd = DcxCodec.Decompress(rawDcx, oodle, out _);
-        ValidateBnd4(bnd);
+        var layout = new Bnd4Layout(bnd);
 
         var result = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
-        foreach ((string fname, byte[] blob) in EnumerateBnd4Entries(bnd))
+        fmgNamesInOrder = new List<string>(layout.FileCount);
+        foreach ((string fname, byte[] blob) in EnumerateBnd4Entries(bnd, layout))
         {
-            var parsed = ParseFmg(blob);
+            fmgNamesInOrder.Add(fname);
+            byte[] fmgBytes = UnwrapInnerDcxIfNeeded(blob, oodle, out _);
+            var parsed = ParseFmg(fmgBytes);
             if (parsed.Count > 0)
             {
                 result[fname] = parsed;
@@ -32,32 +157,61 @@ public static class Bnd4Fmg
     public static Dictionary<int, string> ParseFmg(ReadOnlySpan<byte> data)
     {
         var result = new Dictionary<int, string>();
-        if (data.Length < 0x28)
+        if (data.Length < 0x1C)
+            return result;
+
+        byte version = data[0x02];
+        bool isV1 = version == 1;
+        int minHeader = isV1 ? 0x1C : 0x28;
+        if (data.Length < minHeader)
             return result;
 
         int rangeCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(0x0C, 4));
-        long strOffTable = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(0x18, 8));
+        int strCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(0x10, 4));
+        long strOffTable = isV1
+            ? BinaryPrimitives.ReadInt32LittleEndian(data.Slice(0x14, 4))
+            : BinaryPrimitives.ReadInt64LittleEndian(data.Slice(0x18, 8));
+
+        if (rangeCount <= 0 || strCount <= 0 || strOffTable < minHeader || strOffTable > data.Length)
+            return result;
+
+        int rangeSize = isV1 ? 12 : 16;
+        int offSize = isV1 ? 4 : 8;
 
         for (int i = 0; i < rangeCount; i++)
         {
-            int rPos = 0x28 + i * 16;
+            int rPos = minHeader + i * rangeSize;
+            if (rPos + 12 > data.Length)
+                break;
+
             int idx = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos, 4));
             int firstId = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos + 4, 4));
             int lastId = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos + 8, 4));
+            if (idx < 0 || lastId < firstId)
+                continue;
 
-            for (int j = 0; j <= lastId - firstId; j++)
+            int count = lastId - firstId + 1;
+            for (int j = 0; j < count; j++)
             {
-                int offPos = (int)strOffTable + (idx + j) * 8;
-                long soff = BinaryPrimitives.ReadInt64LittleEndian(data.Slice(offPos, 8));
-                if (soff == 0)
+                long offPosLong = strOffTable + (long)(idx + j) * offSize;
+                if (offPosLong < 0 || offPosLong + offSize > data.Length)
+                    break;
+
+                int offPos = (int)offPosLong;
+                long soff = isV1
+                    ? BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offPos, 4))
+                    : BinaryPrimitives.ReadInt64LittleEndian(data.Slice(offPos, 8));
+
+                if (soff <= 0 || soff + 1 >= data.Length)
                     continue;
 
-                int p = (int)soff;
+                int start = (int)soff;
+                int p = start;
                 while (p + 1 < data.Length && (data[p] != 0 || data[p + 1] != 0))
                 {
                     p += 2;
                 }
-                string text = Encoding.Unicode.GetString(data.Slice((int)soff, p - (int)soff));
+                string text = Encoding.Unicode.GetString(data.Slice(start, p - start));
                 result[firstId + j] = text;
             }
         }
@@ -71,8 +225,10 @@ public static class Bnd4Fmg
 
         int? curStart = null;
         var curList = new List<string>();
-        foreach (var (tid, txt) in sorted)
+        foreach (var (tid, rawTxt) in sorted)
         {
+            // Never allow embedded NUL characters inside UTF-16 FMG blobs.
+            string txt = rawTxt.Contains('\0') ? rawTxt.Replace("\0", "") : rawTxt;
             if (curStart is null)
             {
                 curStart = tid;
@@ -126,7 +282,18 @@ public static class Bnd4Fmg
         int pad = (-totalSize) & 0x3;
         byte[] result = new byte[totalSize + pad];
 
-        origHeader.Slice(0, 0x28).CopyTo(result.AsSpan(0, 0x28));
+        if (origHeader.Length >= 0x28 && origHeader[0x02] == 2)
+        {
+            origHeader.Slice(0, 0x28).CopyTo(result.AsSpan(0, 0x28));
+        }
+        else
+        {
+            // Synthesize standard Elden Ring FMG v2 header (e.g. if upgrading a v1 or stub FMG)
+            result[0x02] = 0x02;
+            result[0x08] = 0x01;
+            BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(0x14, 4), -1);
+        }
+
         BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(0x04, 4), (uint)(totalSize + pad));
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(0x0C, 4), ranges.Count);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(0x10, 4), totalStrs);
@@ -145,19 +312,15 @@ public static class Bnd4Fmg
         byte[] srcRawDcx,
         Dictionary<string, Dictionary<int, string>> fmgOverrides,
         OodleNative? oodle,
-        bool preferKrak)
+        bool preferKrak,
+        bool ignoreMissingFmgs = false)
     {
         byte[] bnd = DcxCodec.Decompress(srcRawDcx, oodle, out string srcAlgo);
-        ValidateBnd4(bnd);
+        var layout = new Bnd4Layout(bnd);
 
-        int fileCount = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(0x0C, 4));
-        long headerSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x10, 8));
-        long entryHeaderSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x20, 8));
-        long dataStart = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x28, 8));
-
-        byte[] newHeader = bnd.AsSpan(0, (int)dataStart).ToArray();
+        byte[] newHeader = bnd.AsSpan(0, (int)layout.DataStart).ToArray();
         using var payload = new MemoryStream(bnd.Length);
-        long curOff = dataStart;
+        long curOff = layout.DataStart;
 
         int applied = 0;
         var touched = new List<string>();
@@ -165,26 +328,26 @@ public static class Bnd4Fmg
             fmgOverrides.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key),
             StringComparer.OrdinalIgnoreCase);
 
-        for (int i = 0; i < fileCount; i++)
+        for (int i = 0; i < layout.FileCount; i++)
         {
-            int o = (int)(headerSize + i * entryHeaderSize);
-            long compSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(o + 8, 8));
-            uint dataOffset = BinaryPrimitives.ReadUInt32LittleEndian(bnd.AsSpan(o + 24, 4));
-            int nameOffset = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(o + 32, 4));
+            var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
+            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+                throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
 
-            string fname = ReadUtf16Basename(bnd, nameOffset);
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
 
             if (TryGetIgnoreCase(fmgOverrides, fname, out var ovMap) && ovMap.Count > 0)
             {
                 remaining.Remove(fname);
-                var fmg = ParseFmg(blob);
+                byte[] unwrapped = UnwrapInnerDcxIfNeeded(blob, oodle, out string? innerAlgo);
+                var fmg = ParseFmg(unwrapped);
                 foreach (var (tid, newTxt) in ovMap)
                 {
                     fmg[tid] = newTxt;
                     applied++;
                 }
-                blob = BuildFmg(fmg, blob);
+                byte[] built = BuildFmg(fmg, unwrapped);
+                blob = RewrapInnerDcxIfNeeded(built, innerAlgo, oodle);
                 touched.Add(fname);
             }
 
@@ -195,15 +358,13 @@ public static class Bnd4Fmg
             }
             curOff += pad;
 
-            BinaryPrimitives.WriteInt64LittleEndian(newHeader.AsSpan(o + 8, 8), blob.Length);
-            BinaryPrimitives.WriteInt64LittleEndian(newHeader.AsSpan(o + 16, 8), blob.Length);
-            BinaryPrimitives.WriteUInt32LittleEndian(newHeader.AsSpan(o + 24, 4), (uint)curOff);
+            layout.WriteEntryHeader(newHeader, i, blob.Length, blob.Length, curOff);
 
             payload.Write(blob, 0, blob.Length);
             curOff += blob.Length;
         }
 
-        if (remaining.Count > 0)
+        if (!ignoreMissingFmgs && remaining.Count > 0)
             throw new KeyNotFoundException($"FMG tables not found in archive: {string.Join(", ", remaining)}");
 
         byte[] newBnd = new byte[newHeader.Length + payload.Length];
@@ -227,18 +388,21 @@ public static class Bnd4Fmg
         if (touched.Count > 0)
         {
             byte[] rtBnd = DcxCodec.Decompress(outputBytes, oodle, out _);
+            var rtLayout = new Bnd4Layout(rtBnd);
             var rtMap = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-            foreach ((string fn, byte[] bl) in EnumerateBnd4Entries(rtBnd))
+            foreach ((string fn, byte[] bl) in EnumerateBnd4Entries(rtBnd, rtLayout))
             {
                 rtMap[fn] = bl;
             }
             foreach (string fn in touched)
             {
-                var parsed = ParseFmg(rtMap[fn]);
+                byte[] unwrapped = UnwrapInnerDcxIfNeeded(rtMap[fn], oodle, out _);
+                var parsed = ParseFmg(unwrapped);
                 TryGetIgnoreCase(fmgOverrides, fn, out var expectedMap);
                 foreach (var (tid, expected) in expectedMap!)
                 {
-                    if (!parsed.TryGetValue(tid, out string? actual) || actual != expected)
+                    string normExpected = expected.Contains('\0') ? expected.Replace("\0", "") : expected;
+                    if (!parsed.TryGetValue(tid, out string? actual) || actual != normExpected)
                         throw new InvalidDataException($"Round-trip verification failed for {fn}#{tid}.");
                 }
             }
@@ -247,40 +411,72 @@ public static class Bnd4Fmg
         return new PatchResult(outputBytes, applied, srcAlgo, outAlgo, touched);
     }
 
-    private static IEnumerable<(string FileName, byte[] Blob)> EnumerateBnd4Entries(byte[] bnd)
+    private static IEnumerable<(string FileName, byte[] Blob)> EnumerateBnd4Entries(byte[] bnd, Bnd4Layout layout)
     {
-        int fileCount = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(0x0C, 4));
-        long headerSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x10, 8));
-        long entryHeaderSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(0x20, 8));
-
-        for (int i = 0; i < fileCount; i++)
+        for (int i = 0; i < layout.FileCount; i++)
         {
-            int o = (int)(headerSize + i * entryHeaderSize);
-            long compSize = BinaryPrimitives.ReadInt64LittleEndian(bnd.AsSpan(o + 8, 8));
-            uint dataOffset = BinaryPrimitives.ReadUInt32LittleEndian(bnd.AsSpan(o + 24, 4));
-            int nameOffset = BinaryPrimitives.ReadInt32LittleEndian(bnd.AsSpan(o + 32, 4));
+            var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
+            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+                throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
 
-            string fname = ReadUtf16Basename(bnd, nameOffset);
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
             yield return (fname, blob);
         }
     }
 
-    private static string ReadUtf16Basename(byte[] bnd, int nameOffset)
+    private static byte[] UnwrapInnerDcxIfNeeded(byte[] blob, OodleNative? oodle, out string? innerAlgo)
     {
-        int end = nameOffset;
-        while (end + 1 < bnd.Length && (bnd[end] != 0 || bnd[end + 1] != 0))
+        if (blob.Length >= 76 && blob[0] == (byte)'D' && blob[1] == (byte)'C' && blob[2] == (byte)'X' && blob[3] == 0)
         {
-            end += 2;
+            byte[] dec = DcxCodec.Decompress(blob, oodle, out string algo);
+            innerAlgo = algo;
+            return dec;
         }
-        string full = Encoding.Unicode.GetString(bnd, nameOffset, end - nameOffset);
-        int slash = full.LastIndexOf('\\');
+        innerAlgo = null;
+        return blob;
+    }
+
+    private static byte[] RewrapInnerDcxIfNeeded(byte[] built, string? innerAlgo, OodleNative? oodle)
+    {
+        if (innerAlgo is null || innerAlgo == "NONE")
+            return built;
+        if (innerAlgo == "KRAK" && oodle is not null && oodle.SupportsCompression)
+            return DcxCodec.CompressKrak(built, oodle);
+        return DcxCodec.CompressZstd(built);
+    }
+
+    private static string ReadBasename(byte[] bnd, int nameOffset, bool unicode)
+    {
+        if (nameOffset < 0 || nameOffset >= bnd.Length)
+            return "unknown.fmg";
+
+        string full;
+        if (unicode)
+        {
+            int end = nameOffset;
+            while (end + 1 < bnd.Length && (bnd[end] != 0 || bnd[end + 1] != 0))
+            {
+                end += 2;
+            }
+            full = Encoding.Unicode.GetString(bnd, nameOffset, end - nameOffset);
+        }
+        else
+        {
+            int end = nameOffset;
+            while (end < bnd.Length && bnd[end] != 0)
+            {
+                end++;
+            }
+            full = Encoding.UTF8.GetString(bnd, nameOffset, end - nameOffset);
+        }
+
+        int slash = Math.Max(full.LastIndexOf('\\'), full.LastIndexOf('/'));
         return slash >= 0 ? full[(slash + 1)..] : full;
     }
 
     private static void ValidateBnd4(byte[] bnd)
     {
-        if (bnd.Length < 0x30 ||
+        if (bnd.Length < 0x40 ||
             bnd[0] != (byte)'B' ||
             bnd[1] != (byte)'N' ||
             bnd[2] != (byte)'D' ||

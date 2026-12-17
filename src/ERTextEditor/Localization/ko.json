@@ -10,6 +10,7 @@
     "Category": "분류:",
     "AllCategories": "전체 분류",
     "OnlyEdited": "수정됨만 ({0})",
+    "OnlyConflicts": "충돌 ({0})",
     "HideInfusions": "변질 중복 숨기기",
     "HidePlaceholders": "더미 문자열 숨기기",
     "BuildMod": "모드 빌드",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "다운로드한 업데이트 패키지의 SHA-256 검증에 실패했습니다.",
     "UpdateDownloading": "GitHub에서 업데이트 다운로드 중...",
     "UpdateExtracting": "업데이트 검증 및 압축 해제 중...",
-    "UpdateRestarting": "업데이트 적용 및 재시작 중..."
+    "UpdateRestarting": "업데이트 적용 및 재시작 중...",
+    "SourceLabel": "출처",
+    "ConflictBanner": "병합 충돌 ({0} vs {1}) — 적용됨: {1}",
+    "PrintfCrashError": "충돌 위험: 서식 지정자 불일치 (원본: {0}, 현재: {1})",
+    "PrintfMissingWarn": "주의: 제거된 서식 지정자: {0}",
+    "HtmlTagWarn": "주의: 닫히지 않은 <font> 태그가 있습니다",
+    "NullCharError": "충돌 위험: 금지된 널 문자가 포함되어 있습니다",
+    "BuildSafetyTitle": "게임 충돌 위험 감지됨",
+    "BuildSafetyPrompt": "Elden Ring 강제 종료를 유발할 수 있는 위험한 서식 지정자(%s/%d) 오류가 {0}건 발견되었습니다:\n\n{1}\n\n그래도 빌드하시겠습니까?"
   },
   "fmg": {
     "WeaponName.fmg": "무기 — 이름",

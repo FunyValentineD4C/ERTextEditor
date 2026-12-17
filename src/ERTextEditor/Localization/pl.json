@@ -10,6 +10,7 @@
     "Category": "Kategoria:",
     "AllCategories": "Wszystkie kategorie",
     "OnlyEdited": "Tylko zmienione ({0})",
+    "OnlyConflicts": "Konflikty ({0})",
     "HideInfusions": "Ukryj duplikaty ulepszeń broni",
     "HidePlaceholders": "Ukryj placeholdery",
     "BuildMod": "Zbuduj mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "Weryfikacja SHA-256 pobranej aktualizacji nie powiodła się.",
     "UpdateDownloading": "Pobieranie aktualizacji z GitHuba...",
     "UpdateExtracting": "Weryfikacja i rozpakowywanie aktualizacji...",
-    "UpdateRestarting": "Instalowanie aktualizacji i restart..."
+    "UpdateRestarting": "Instalowanie aktualizacji i restart...",
+    "SourceLabel": "Źródło",
+    "ConflictBanner": "Konflikt scalania ({0} vs {1}) — aktywne: {1}",
+    "PrintfCrashError": "RYZYKO CRASHU: niezgodne znaczniki formatu (oryginał: {0}, Twoje: {1})",
+    "PrintfMissingWarn": "Uwaga: usunięto znacznik(i) formatu: {0}",
+    "HtmlTagWarn": "Uwaga: niezamknięty tag <font>",
+    "NullCharError": "RYZYKO CRASHU: tekst zawiera niedozwolony znak zerowy",
+    "BuildSafetyTitle": "Wykryto możliwe ryzyko crashu gry",
+    "BuildSafetyPrompt": "Znaleziono {0} zmian(y) z niebezpiecznymi błędami znaczników formatu (%s/%d), które mogą spowodować wyłączenie Elden Ring:\n\n{1}\n\nZbudować mimo to?"
   },
   "fmg": {
     "WeaponName.fmg": "Broń — Nazwy",

@@ -13,6 +13,8 @@ public static class DarkTheme
     public static readonly Color FgMuted = Color.FromArgb(154, 163, 178);
     public static readonly Color FgAccent = Color.FromArgb(110, 181, 255);
     public static readonly Color FgWarn = Color.FromArgb(245, 196, 81);
+    public static readonly Color FgConflict = Color.FromArgb(255, 179, 92);
+    public static readonly Color FgError = Color.FromArgb(255, 118, 118);
     public static readonly Color FgEdited = Color.FromArgb(126, 231, 135);
     public static readonly Color Border = Color.FromArgb(52, 58, 72);
 

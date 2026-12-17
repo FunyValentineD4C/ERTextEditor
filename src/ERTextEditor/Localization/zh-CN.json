@@ -10,6 +10,7 @@
     "Category": "分类:",
     "AllCategories": "全部分类",
     "OnlyEdited": "仅已修改 ({0})",
+    "OnlyConflicts": "冲突 ({0})",
     "HideInfusions": "隐藏武器质变重复项",
     "HidePlaceholders": "隐藏占位符",
     "BuildMod": "生成 Mod",
@@ -68,7 +69,15 @@
     "UpdateVerifyFailed": "下载的更新包 SHA-256 校验失败。",
     "UpdateDownloading": "正在从 GitHub 下载更新...",
     "UpdateExtracting": "正在校验并解压更新...",
-    "UpdateRestarting": "正在应用更新并重启..."
+    "UpdateRestarting": "正在应用更新并重启...",
+    "SourceLabel": "来源",
+    "ConflictBanner": "合并冲突（{0} 与 {1}）— 当前生效：{1}",
+    "PrintfCrashError": "崩溃风险：格式占位符不匹配（原文：{0}，当前：{1}）",
+    "PrintfMissingWarn": "注意：移除了格式占位符：{0}",
+    "HtmlTagWarn": "注意：存在未闭合的 <font> 标签",
+    "NullCharError": "崩溃风险：文本包含禁用的空字符",
+    "BuildSafetyTitle": "检测到潜在的游戏崩溃风险",
+    "BuildSafetyPrompt": "发现 {0} 处存在危险格式占位符错误（如 %s/%d）的修改，可能导致 Elden Ring 崩溃：\n\n{1}\n\n仍要生成 Mod 吗？"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名称",
