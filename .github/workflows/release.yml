@@ -29,6 +29,18 @@ jobs:
         run: |
           Copy-Item README.md, LICENSE dist/ERTextEditor/
           Compress-Archive -Path dist/ERTextEditor/* -DestinationPath dist/ERTextEditor-win-x64.zip -Force
+          $targets = @(
+            "dist/ERTextEditor-win-x64.zip",
+            "dist/ERTextEditor/ERTextEditor.exe",
+            "dist/ERTextEditor/ERTextEditor.dll",
+            "dist/ERTextEditor/ZstdSharp.dll"
+          )
+          $lines = foreach ($t in $targets) {
+            $h = (Get-FileHash $t -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $(Split-Path $t -Leaf)"
+          }
+          $lines | Out-File -FilePath dist/SHA256SUMS.txt -Encoding utf8
+          Get-Content dist/SHA256SUMS.txt
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -40,5 +52,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/ERTextEditor-win-x64.zip
+          files: |
+            dist/ERTextEditor-win-x64.zip
+            dist/SHA256SUMS.txt
           generate_release_notes: true
