@@ -77,7 +77,9 @@
     "HtmlTagWarn": "注意：閉じられていない <font> タグがあります",
     "NullCharError": "クラッシュ危険：禁止されたヌル文字が含まれています",
     "BuildSafetyTitle": "ゲームのクラッシュ危険を検出",
-    "BuildSafetyPrompt": "Elden Ring がクラッシュする恐れのある危険な書式指定子エラー（%s/%d など）が {0} 件見つかりました：\n\n{1}\n\nこのままビルドしますか？"
+    "BuildSafetyPrompt": "Elden Ring がクラッシュする恐れのある危険な書式指定子エラー（%s/%d など）が {0} 件見つかりました：\n\n{1}\n\nこのままビルドしますか？",
+    "SeamlessDirLbl": "Seamless Co-op locale フォルダ（任意）：",
+    "BraceCrashError": "書式エラー危険：{{}} プレースホルダー不一致（原文：{0}、変更後：{1}）"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名前",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "ネットワーク通知",
     "MovieSubtitle.fmg": "ムービー字幕",
     "TextEmbedImageName_win64.fmg": "埋め込みテキストアイコン",
-    "ToS_win64.fmg": "利用規約"
+    "ToS_win64.fmg": "利用規約",
+    "SeamlessCoop_Items.json": "Seamless Co-op — アイテム",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — メニュー・メッセージ"
   },
   "tabs": {
     "Name": "名前",

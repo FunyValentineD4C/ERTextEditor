@@ -28,7 +28,7 @@ public static class TextValidator
     private static readonly Regex FontOpenRegex = new(@"<font\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex FontCloseRegex = new(@"</font\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    public static ValidationReport Validate(string origText, string editedText, string uiLang)
+    public static ValidationReport Validate(string origText, string editedText, string uiLang, bool checkBracePlaceholders = false)
     {
         var issues = new List<ValidationIssue>();
 
@@ -38,6 +38,20 @@ public static class TextValidator
                 ValidationSeverity.CrashRisk,
                 "NullChar",
                 Localization.GetUi(uiLang, "NullCharError")));
+        }
+
+        if (checkBracePlaceholders)
+        {
+            var (origCount, _) = CountBracePlaceholders(origText);
+            var (editedCount, editedInvalid) = CountBracePlaceholders(editedText);
+            if (editedInvalid || origCount != editedCount)
+            {
+                string actualStr = editedInvalid ? "invalid" : editedCount.ToString();
+                issues.Add(new ValidationIssue(
+                    ValidationSeverity.CrashRisk,
+                    editedInvalid ? "BraceInvalid" : "BraceMismatch",
+                    string.Format(Localization.GetUi(uiLang, "BraceCrashError"), origCount, actualStr)));
+            }
         }
 
         // Compare C printf format specifiers used by engine swprintf calls.
@@ -150,5 +164,39 @@ public static class TextValidator
             idx += needle.Length;
         }
         return count;
+    }
+
+    private static (int Count, bool Invalid) CountBracePlaceholders(string text)
+    {
+        int count = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '{')
+            {
+                if (i + 1 < text.Length && text[i + 1] == '{')
+                {
+                    i++; // escaped {{
+                    continue;
+                }
+                if (i + 1 < text.Length && text[i + 1] == '}')
+                {
+                    count++;
+                    i++;
+                    continue;
+                }
+                return (count, true);
+            }
+            if (c == '}')
+            {
+                if (i + 1 < text.Length && text[i + 1] == '}')
+                {
+                    i++; // escaped }}
+                    continue;
+                }
+                return (count, true);
+            }
+        }
+        return (count, false);
     }
 }

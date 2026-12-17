@@ -77,7 +77,9 @@
     "HtmlTagWarn": "Warnung: nicht geschlossenes <font>-Tag",
     "NullCharError": "ABSTURZRISIKO: Text enthält verbotenes Nullzeichen",
     "BuildSafetyTitle": "Mögliches Absturzrisiko erkannt",
-    "BuildSafetyPrompt": "{0} Bearbeitung(en) mit gefährlichen Format-Platzhalter-Fehlern (%s/%d) gefunden, die Elden Ring zum Absturz bringen können:\n\n{1}\n\nTrotzdem erstellen?"
+    "BuildSafetyPrompt": "{0} Bearbeitung(en) mit gefährlichen Format-Platzhalter-Fehlern (%s/%d) gefunden, die Elden Ring zum Absturz bringen können:\n\n{1}\n\nTrotzdem erstellen?",
+    "SeamlessDirLbl": "Seamless Co-op Locale-Ordner (optional):",
+    "BraceCrashError": "FORMATFEHLER-RISIKO: {{}} Platzhalter stimmt nicht (Original: {0}, Neu: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "Waffen — Namen",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "Netzwerk-Benachrichtigungen",
     "MovieSubtitle.fmg": "Zwischensequenz-Untertitel",
     "TextEmbedImageName_win64.fmg": "Eingebettete Textsymbole",
-    "ToS_win64.fmg": "Nutzungsbedingungen"
+    "ToS_win64.fmg": "Nutzungsbedingungen",
+    "SeamlessCoop_Items.json": "Seamless Co-op — Gegenstände",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — Menüs & Meldungen"
   },
   "tabs": {
     "Name": "Name",

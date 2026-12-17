@@ -130,7 +130,13 @@ internal static class Program
             throw new InvalidOperationException("Unclosed <font> must raise HtmlFont warning.");
         if (!TextValidator.Validate("Hello", "Hello\0World", "en").HasCrashRisk)
             throw new InvalidOperationException("Embedded NUL must raise CrashRisk.");
-        Console.WriteLine("Validated DLC01/02 metadata helpers and TextValidator crash-risk rules.");
+        if (TextValidator.Validate("Wanderer {} joined ({})", "Игрок {} зашёл ({})", "en", checkBracePlaceholders: true).HasCrashRisk)
+            throw new InvalidOperationException("Valid {} placeholders produced unexpected CrashRisk.");
+        if (!TextValidator.Validate("Wanderer {} joined", "Игрок зашёл", "en", checkBracePlaceholders: true).HasCrashRisk)
+            throw new InvalidOperationException("Missing {} placeholder must raise CrashRisk.");
+        if (!TextValidator.Validate("Wanderer {} joined", "Игрок { зашёл", "en", checkBracePlaceholders: true).HasCrashRisk)
+            throw new InvalidOperationException("Stray '{' must raise CrashRisk.");
+        Console.WriteLine("Validated DLC01/02 metadata helpers and TextValidator crash-risk rules (incl. {}).");
 
         // 2. Synthetic BND4 edge cases: FMG v1 + LongOffsets (40-byte entries) + non-Unicode ASCII BND4
         VerifySyntheticBnd4Variants(oodle);
@@ -185,7 +191,33 @@ internal static class Program
         // 5. Synthetic 2-mod 3-way merge + conflict detection + legacy pre-1.12 migration tests
         VerifySyntheticMultiModAndLegacyMigration(bhd5, oodle, gameDir, outDir);
 
-        // 6. End-to-end KRAK build + round-trip
+        // 6. Seamless Co-op locale load, edit, backup (.orig), and round-trip build
+        string? scDir = SeamlessCoopLocale.FindLocaleDirectory("", gameDir, modDir);
+        if (scDir is not null)
+        {
+            var scLoaded = SeamlessCoopLocale.Load(scDir, "rusru")
+                ?? throw new InvalidDataException($"Failed to load Seamless Co-op locale from {scDir}");
+            if (!scLoaded.Entries.TryGetValue("MODGOODSNAME_HOSTINGITEM", out string? origPot) || scLoaded.Entries.Count < 100)
+                throw new InvalidDataException($"Unexpected Seamless Co-op entries count={scLoaded.Entries.Count}");
+
+            string scTestOut = Path.Combine(outDir, "_seamless_test_locale");
+            Directory.CreateDirectory(scTestOut);
+            File.WriteAllText(Path.Combine(scTestOut, "russian.json"), "{\"MODGOODSNAME_HOSTINGITEM\": \"Existing\"}\n");
+            var scOv = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [SeamlessCoopLocale.ItemsCategory] = new(StringComparer.Ordinal) { ["MODGOODSNAME_HOSTINGITEM"] = "Тестовый горшок" },
+            };
+            var scBuilt = SeamlessCoopLocale.BuildLocaleFile(scLoaded, scOv, scTestOut)
+                ?? throw new InvalidDataException("Seamless Co-op BuildLocaleFile returned null.");
+            if (!File.Exists(Path.Combine(scTestOut, "russian.json.orig")))
+                throw new InvalidDataException("Expected .orig backup when overwriting Seamless Co-op locale file.");
+            var scReloaded = SeamlessCoopLocale.Load(scTestOut, "rusru");
+            if (scReloaded is null || scReloaded.Entries["MODGOODSNAME_HOSTINGITEM"] != "Existing")
+                throw new InvalidDataException("Expected Load() to prefer .orig baseline.");
+            Console.WriteLine($"Validated Seamless Co-op locale: dir={scDir}, keys={scLoaded.Entries.Count}, MODGOODSNAME_HOSTINGITEM='{origPot}', builtBytes={scBuilt.ByteSize}");
+        }
+
+        // 7. End-to-end KRAK build + round-trip
         var cfg = new AppConfig
         {
             GameDir = gameDir,
@@ -198,11 +230,11 @@ internal static class Program
         ov.Item["WeaponName.fmg"] = new Dictionary<string, string> { ["9040000"] = "Реки Мемов" };
         ov.Menu["GR_MenuText.fmg"] = new Dictionary<string, string> { ["131104"] = "ПОТРАЧЕНО" };
 
-        var summaries = ModProject.BuildMod(cfg, ov, bhd5, oodle, outDir);
+        var summaries = ModProject.BuildMod(cfg, ov, bhd5, oodle, outDir, seamlessOutDirOverride: Path.Combine(outDir, "_seamless_out"));
         foreach (var s in summaries)
         {
             Console.WriteLine($"Built {s.ArchiveKey}: {s.SourceAlgo} -> {s.OutputAlgo}, applied={s.AppliedCount}, layers={s.MergedLayerCount}, bytes={s.ByteSize}, path={s.OutputPath}");
-            if (s.OutputAlgo != "KRAK")
+            if (s.ArchiveKey != SeamlessCoopLocale.ArchiveKey && s.OutputAlgo != "KRAK")
                 throw new InvalidDataException($"Expected KRAK output, got {s.OutputAlgo}");
         }
 

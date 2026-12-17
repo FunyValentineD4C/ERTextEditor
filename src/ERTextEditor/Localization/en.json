@@ -77,7 +77,9 @@
     "HtmlTagWarn": "Warning: unclosed <font> tag",
     "NullCharError": "CRASH RISK: text contains forbidden null character",
     "BuildSafetyTitle": "Possible Game Crash Detected",
-    "BuildSafetyPrompt": "Found {0} edit(s) with dangerous format placeholder mismatches (e.g. %s/%d) that may crash Elden Ring:\n\n{1}\n\nBuild anyway?"
+    "BuildSafetyPrompt": "Found {0} edit(s) with dangerous format placeholder mismatches (e.g. %s/%d) that may crash Elden Ring:\n\n{1}\n\nBuild anyway?",
+    "SeamlessDirLbl": "Seamless Co-op Locale Folder (optional):",
+    "BraceCrashError": "FORMAT ERROR RISK: {{}} placeholder mismatch (original: {0}, yours: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "Weapons — Names",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "Network Notifications",
     "MovieSubtitle.fmg": "Cutscene Subtitles",
     "TextEmbedImageName_win64.fmg": "Embedded Text Icons",
-    "ToS_win64.fmg": "Terms of Service"
+    "ToS_win64.fmg": "Terms of Service",
+    "SeamlessCoop_Items.json": "Seamless Co-op — Items",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — Menus & Messages"
   },
   "tabs": {
     "Name": "Name",

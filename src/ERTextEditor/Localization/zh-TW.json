@@ -77,7 +77,9 @@
     "HtmlTagWarn": "注意：存在未閉合的 <font> 標籤",
     "NullCharError": "閃退風險：文字包含禁止的空字元",
     "BuildSafetyTitle": "偵測到潛在遊戲閃退風險",
-    "BuildSafetyPrompt": "發現 {0} 處含有危險格式佔位符錯誤（例如 %s/%d）的修改，可能會導致 Elden Ring 閃退：\n\n{1}\n\n仍要產生 Mod 嗎？"
+    "BuildSafetyPrompt": "發現 {0} 處含有危險格式佔位符錯誤（例如 %s/%d）的修改，可能會導致 Elden Ring 閃退：\n\n{1}\n\n仍要產生 Mod 嗎？",
+    "SeamlessDirLbl": "Seamless Co-op 語言資料夾（選填）：",
+    "BraceCrashError": "格式錯誤風險：{{}} 佔位符不符（原文：{0}，目前：{1}）"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名稱",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "連線通知",
     "MovieSubtitle.fmg": "過場動畫字幕",
     "TextEmbedImageName_win64.fmg": "文字內嵌圖示",
-    "ToS_win64.fmg": "服務條款"
+    "ToS_win64.fmg": "服務條款",
+    "SeamlessCoop_Items.json": "Seamless Co-op — 物品",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — 選單與訊息"
   },
   "tabs": {
     "Name": "名稱",

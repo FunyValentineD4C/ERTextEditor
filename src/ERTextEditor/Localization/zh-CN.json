@@ -77,7 +77,9 @@
     "HtmlTagWarn": "注意：存在未闭合的 <font> 标签",
     "NullCharError": "崩溃风险：文本包含禁用的空字符",
     "BuildSafetyTitle": "检测到潜在的游戏崩溃风险",
-    "BuildSafetyPrompt": "发现 {0} 处存在危险格式占位符错误（如 %s/%d）的修改，可能导致 Elden Ring 崩溃：\n\n{1}\n\n仍要生成 Mod 吗？"
+    "BuildSafetyPrompt": "发现 {0} 处存在危险格式占位符错误（如 %s/%d）的修改，可能导致 Elden Ring 崩溃：\n\n{1}\n\n仍要生成 Mod 吗？",
+    "SeamlessDirLbl": "Seamless Co-op 语言文件夹（可选）：",
+    "BraceCrashError": "格式错误风险：{{}} 占位符数量不匹配（原文：{0}，当前：{1}）"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名称",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "联机通知",
     "MovieSubtitle.fmg": "过场动画字幕",
     "TextEmbedImageName_win64.fmg": "文本内嵌图标",
-    "ToS_win64.fmg": "服务条款"
+    "ToS_win64.fmg": "服务条款",
+    "SeamlessCoop_Items.json": "Seamless Co-op — 物品",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — 菜单与提示"
   },
   "tabs": {
     "Name": "名称",

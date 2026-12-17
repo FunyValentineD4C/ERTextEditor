@@ -77,7 +77,9 @@
     "HtmlTagWarn": "Uwaga: niezamknięty tag <font>",
     "NullCharError": "RYZYKO CRASHU: tekst zawiera niedozwolony znak zerowy",
     "BuildSafetyTitle": "Wykryto możliwe ryzyko crashu gry",
-    "BuildSafetyPrompt": "Znaleziono {0} zmian(y) z niebezpiecznymi błędami znaczników formatu (%s/%d), które mogą spowodować wyłączenie Elden Ring:\n\n{1}\n\nZbudować mimo to?"
+    "BuildSafetyPrompt": "Znaleziono {0} zmian(y) z niebezpiecznymi błędami znaczników formatu (%s/%d), które mogą spowodować wyłączenie Elden Ring:\n\n{1}\n\nZbudować mimo to?",
+    "SeamlessDirLbl": "Folder locale Seamless Co-op (opcjonalnie):",
+    "BraceCrashError": "RYZYKO BŁĘDU FORMATU: niezgodne {{}} (oryginał: {0}, Twoje: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "Broń — Nazwy",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "Powiadomienia sieciowe",
     "MovieSubtitle.fmg": "Napisy przerywników",
     "TextEmbedImageName_win64.fmg": "Osadzone ikony tekstu",
-    "ToS_win64.fmg": "Warunki korzystania"
+    "ToS_win64.fmg": "Warunki korzystania",
+    "SeamlessCoop_Items.json": "Seamless Co-op — Przedmioty",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — Menu i komunikaty"
   },
   "tabs": {
     "Name": "Nazwa",

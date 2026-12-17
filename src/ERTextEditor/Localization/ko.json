@@ -77,7 +77,9 @@
     "HtmlTagWarn": "주의: 닫히지 않은 <font> 태그가 있습니다",
     "NullCharError": "충돌 위험: 금지된 널 문자가 포함되어 있습니다",
     "BuildSafetyTitle": "게임 충돌 위험 감지됨",
-    "BuildSafetyPrompt": "Elden Ring 강제 종료를 유발할 수 있는 위험한 서식 지정자(%s/%d) 오류가 {0}건 발견되었습니다:\n\n{1}\n\n그래도 빌드하시겠습니까?"
+    "BuildSafetyPrompt": "Elden Ring 강제 종료를 유발할 수 있는 위험한 서식 지정자(%s/%d) 오류가 {0}건 발견되었습니다:\n\n{1}\n\n그래도 빌드하시겠습니까?",
+    "SeamlessDirLbl": "Seamless Co-op locale 폴더 (선택 사항):",
+    "BraceCrashError": "서식 오류 위험: {{}} 자리 표시자 불일치 (원본: {0}, 현재: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "무기 — 이름",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "네트워크 알림",
     "MovieSubtitle.fmg": "컷신 자막",
     "TextEmbedImageName_win64.fmg": "텍스트 내장 아이콘",
-    "ToS_win64.fmg": "이용약관"
+    "ToS_win64.fmg": "이용약관",
+    "SeamlessCoop_Items.json": "Seamless Co-op — 아이템",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — 메뉴 및 메시지"
   },
   "tabs": {
     "Name": "이름",

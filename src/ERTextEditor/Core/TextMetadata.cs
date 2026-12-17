@@ -72,6 +72,8 @@ public static class TextMetadata
         "MovieSubtitle.fmg",
         "TextEmbedImageName_win64.fmg",
         "ToS_win64.fmg",
+        SeamlessCoopLocale.ItemsCategory,
+        SeamlessCoopLocale.MessagesCategory,
     };
 
     private static readonly Dictionary<string, int> FmgSortIndex =

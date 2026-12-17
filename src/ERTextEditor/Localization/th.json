@@ -77,7 +77,9 @@
     "HtmlTagWarn": "คำเตือน: แท็ก <font> ไม่ได้ปิด",
     "NullCharError": "เสี่ยงเกมเด้ง: ข้อความมีอักขระ Null ต้องห้าม",
     "BuildSafetyTitle": "พบความเสี่ยงที่อาจทำให้เกมเด้ง",
-    "BuildSafetyPrompt": "พบการแก้ไข {0} รายการที่มีข้อผิดพลาดของตัวจัดรูปแบบ (%s/%d) ซึ่งอาจทำให้ Elden Ring เด้งหลุด:\n\n{1}\n\nต้องการสร้างม็อดต่อหรือไม่?"
+    "BuildSafetyPrompt": "พบการแก้ไข {0} รายการที่มีข้อผิดพลาดของตัวจัดรูปแบบ (%s/%d) ซึ่งอาจทำให้ Elden Ring เด้งหลุด:\n\n{1}\n\nต้องการสร้างม็อดต่อหรือไม่?",
+    "SeamlessDirLbl": "โฟลเดอร์ locale ของ Seamless Co-op (ไม่บังคับ):",
+    "BraceCrashError": "เสี่ยงรูปแบบผิดพลาด: ตัวแทนที่ {{}} ไม่ตรงกัน (ต้นฉบับ: {0}, ของคุณ: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "อาวุธ — ชื่อ",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "การแจ้งเตือนเครือข่าย",
     "MovieSubtitle.fmg": "คำบรรยายคัตซีน",
     "TextEmbedImageName_win64.fmg": "ไอคอนในข้อความ",
-    "ToS_win64.fmg": "ข้อกำหนดการให้บริการ"
+    "ToS_win64.fmg": "ข้อกำหนดการให้บริการ",
+    "SeamlessCoop_Items.json": "Seamless Co-op — ไอเทม",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — เมนูและข้อความ"
   },
   "tabs": {
     "Name": "ชื่อ",

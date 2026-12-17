@@ -11,6 +11,7 @@ public sealed class MainForm : Form
         public required string Archive { get; init; }
         public required string FmgName { get; init; }
         public required int Tid { get; init; }
+        public required string IdKey { get; init; }
         public required string OrigText { get; init; }
         public required string LinkedName { get; init; }
         public required bool IsInfusionDuplicate { get; init; }
@@ -19,25 +20,26 @@ public sealed class MainForm : Form
         public MergeConflict? Conflict { get; init; }
         public int InfusionCopyCount { get; set; }
         public string SearchBlob { get; set; } = "";
-        public (string Archive, string FmgName, int Tid) Key => (Archive, FmgName, Tid);
+        public (string Archive, string FmgName, string IdKey) Key => (Archive, FmgName, IdKey);
     }
 
     private readonly AppConfig _cfg;
     private OverridesDocument _overrides;
     private Bhd5Reader? _bhd5;
     private OodleNative? _oodle;
+    private LoadedSeamlessLocale? _seamlessLocale;
     private string _loadedSourcesDesc = "";
     private Dictionary<string, MergedArchive> _mergedArchives = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<(string Archive, string FmgName, int Tid), MergeConflict> _conflicts = new();
+    private Dictionary<(string Archive, string FmgName, string IdKey), MergeConflict> _conflicts = new();
 
     private List<EntryRecord> _allEntries = new();
-    private Dictionary<(string Archive, string FmgName, int Tid), EntryRecord> _entryMap = new();
-    private Dictionary<(string Archive, string FmgName, string OrigText), List<int>> _sameTextGroups = new();
+    private Dictionary<(string Archive, string FmgName, string IdKey), EntryRecord> _entryMap = new();
+    private Dictionary<(string Archive, string FmgName, string OrigText), List<string>> _sameTextGroups = new();
     private List<EntryRecord> _filteredEntries = new();
     private List<string> _presentFmgs = new();
 
-    private (string Archive, string FmgName, int Tid)? _selectedKey;
-    private List<int> _currentSiblings = new();
+    private (string Archive, string FmgName, string IdKey)? _selectedKey;
+    private List<string> _currentSiblings = new();
     private bool _dirtyEditor;
     private bool _suppressDirty;
     private bool _suppressComboEvents;
@@ -537,7 +539,7 @@ public sealed class MainForm : Form
                 _syncCopiesChk.Text = string.Format(UiStrings.T(UiLang, "SyncCopies"), _currentSiblings.Count - 1);
             if (_dirtyEditor)
                 _dirtyLbl.Text = UiStrings.T(UiLang, "Unsaved");
-            else if (GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null)
+            else if (GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null)
                 _dirtyLbl.Text = UiStrings.T(UiLang, "Saved");
             RefreshTagWarning();
         }
@@ -613,6 +615,7 @@ public sealed class MainForm : Form
             var result = await Task.Run(() => BuildIndexData());
             _bhd5 = result.Bhd5;
             _oodle = result.Oodle;
+            _seamlessLocale = result.SeamlessLocale;
             _mergedArchives = result.MergedArchives;
             _conflicts = result.Conflicts;
             _allEntries = result.Entries;
@@ -656,11 +659,12 @@ public sealed class MainForm : Form
     private (
         Bhd5Reader? Bhd5,
         OodleNative? Oodle,
+        LoadedSeamlessLocale? SeamlessLocale,
         Dictionary<string, MergedArchive> MergedArchives,
-        Dictionary<(string, string, int), MergeConflict> Conflicts,
+        Dictionary<(string, string, string), MergeConflict> Conflicts,
         List<EntryRecord> Entries,
-        Dictionary<(string, string, int), EntryRecord> EntryMap,
-        Dictionary<(string, string, string), List<int>> SameTextGroups,
+        Dictionary<(string, string, string), EntryRecord> EntryMap,
+        Dictionary<(string, string, string), List<string>> SameTextGroups,
         List<string> PresentFmgs,
         string SourcesDesc) BuildIndexData()
     {
@@ -679,7 +683,7 @@ public sealed class MainForm : Form
         }
 
         var mergedArchives = new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase);
-        var conflicts = new Dictionary<(string, string, int), MergeConflict>();
+        var conflicts = new Dictionary<(string, string, string), MergeConflict>();
         var layerOrder = new List<string>();
 
         foreach (string key in new[] { "item", "menu" })
@@ -689,7 +693,7 @@ public sealed class MainForm : Form
             {
                 mergedArchives[key] = merged;
                 foreach (var (ck, cv) in merged.Conflicts)
-                    conflicts[(key, ck.FmgName, ck.Tid)] = cv;
+                    conflicts[(key, ck.FmgName, ck.Tid.ToString())] = cv;
                 foreach (string layer in merged.ActiveLayers)
                 {
                     if (!layerOrder.Contains(layer, StringComparer.OrdinalIgnoreCase))
@@ -698,13 +702,22 @@ public sealed class MainForm : Form
             }
         }
 
-        if (mergedArchives.Count == 0)
+        LoadedSeamlessLocale? seamlessLocale = null;
+        string? seamlessDir = SeamlessCoopLocale.FindLocaleDirectory(_cfg.SeamlessCoopDir, gameDir, _cfg.ModOverlayDir);
+        if (seamlessDir is not null)
+        {
+            seamlessLocale = SeamlessCoopLocale.Load(seamlessDir, _cfg.Language);
+            if (seamlessLocale is not null)
+                layerOrder.Add("Seamless Co-op");
+        }
+
+        if (mergedArchives.Count == 0 && seamlessLocale is null)
             throw new FileNotFoundException(UiStrings.T(UiLang, "NoSourceError"));
 
         var entries = new List<EntryRecord>(130000);
-        var entryMap = new Dictionary<(string, string, int), EntryRecord>(130000);
-        var sameTextGroups = new Dictionary<(string, string, string), List<int>>(90000);
-        var infusionCounts = new Dictionary<(string, string, int), int>();
+        var entryMap = new Dictionary<(string, string, string), EntryRecord>(130000);
+        var sameTextGroups = new Dictionary<(string, string, string), List<string>>(90000);
+        var infusionCounts = new Dictionary<(string, string, string), int>();
         var presentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (archiveKey, merged) in mergedArchives)
@@ -743,7 +756,7 @@ public sealed class MainForm : Form
                         int baseId = (tid / 10000) * 10000;
                         if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
                         {
-                            var k = (archiveKey, fmgName, baseId);
+                            var k = (archiveKey, fmgName, baseId.ToString());
                             infusionCounts[k] = infusionCounts.GetValueOrDefault(k) + 1;
                         }
                     }
@@ -754,13 +767,14 @@ public sealed class MainForm : Form
                     if (string.IsNullOrEmpty(orig))
                         continue;
 
+                    string idKey = tid.ToString();
                     var sgKey = (archiveKey, fmgName, orig);
                     if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
                     {
-                        sibs = new List<int>(1);
+                        sibs = new List<string>(1);
                         sameTextGroups[sgKey] = sibs;
                     }
-                    sibs.Add(tid);
+                    sibs.Add(idKey);
 
                     string linkedName = "";
                     if (nameTable is not null && !string.Equals(fmgName, resolvedNameFmg, StringComparison.OrdinalIgnoreCase))
@@ -780,19 +794,20 @@ public sealed class MainForm : Form
                     string srcLabel = merged.EntrySources.TryGetValue((fmgName, tid), out string? sl) ? sl : "Vanilla";
                     merged.Conflicts.TryGetValue((fmgName, tid), out MergeConflict? conflict);
 
-                    string ov = GetOverride(archiveKey, fmgName, tid) ?? "";
+                    string ov = GetOverride(archiveKey, fmgName, idKey) ?? "";
                     var rec = new EntryRecord
                     {
                         Archive = archiveKey,
                         FmgName = fmgName,
                         Tid = tid,
+                        IdKey = idKey,
                         OrigText = orig,
                         LinkedName = linkedName,
                         IsInfusionDuplicate = isInfDup,
                         IsPlaceholder = TextMetadata.IsPlaceholderText(orig, tid),
                         SourceLabel = srcLabel,
                         Conflict = conflict,
-                        SearchBlob = TextMetadata.NormalizeSearch($"{tid} {linkedName} {srcLabel} {orig} {ov}"),
+                        SearchBlob = TextMetadata.NormalizeSearch($"{idKey} {linkedName} {srcLabel} {orig} {ov}"),
                     };
                     entries.Add(rec);
                     entryMap[rec.Key] = rec;
@@ -800,10 +815,63 @@ public sealed class MainForm : Form
             }
         }
 
-        foreach (var ((arch, fn, baseId), cnt) in infusionCounts)
+        foreach (var ((arch, fn, baseIdKey), cnt) in infusionCounts)
         {
-            if (entryMap.TryGetValue((arch, fn, baseId), out var rec))
+            if (entryMap.TryGetValue((arch, fn, baseIdKey), out var rec))
                 rec.InfusionCopyCount = cnt;
+        }
+
+        if (seamlessLocale is not null)
+        {
+            var stemToName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in seamlessLocale.KeyOrder)
+            {
+                var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
+                if (stem is not null && tabKey == "Name" && seamlessLocale.Entries.TryGetValue(key, out string? itemName))
+                    stemToName[stem] = itemName;
+            }
+
+            int seq = 0;
+            foreach (string key in seamlessLocale.KeyOrder)
+            {
+                if (!seamlessLocale.Entries.TryGetValue(key, out string? orig))
+                    continue;
+                seq++;
+
+                string catName = SeamlessCoopLocale.GetCategoryForKey(key);
+                presentSet.Add(catName);
+
+                var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
+                string linkedName = "";
+                if (stem is not null && tabKey != "Name" && stemToName.TryGetValue(stem, out string? nm))
+                    linkedName = nm;
+
+                var sgKey = (SeamlessCoopLocale.ArchiveKey, catName, orig);
+                if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
+                {
+                    sibs = new List<string>(1);
+                    sameTextGroups[sgKey] = sibs;
+                }
+                sibs.Add(key);
+
+                string ov = GetOverride(SeamlessCoopLocale.ArchiveKey, catName, key) ?? "";
+                var rec = new EntryRecord
+                {
+                    Archive = SeamlessCoopLocale.ArchiveKey,
+                    FmgName = catName,
+                    Tid = seq,
+                    IdKey = key,
+                    OrigText = orig,
+                    LinkedName = linkedName,
+                    IsInfusionDuplicate = false,
+                    IsPlaceholder = false,
+                    SourceLabel = "Seamless Co-op",
+                    Conflict = null,
+                    SearchBlob = TextMetadata.NormalizeSearch($"{key} {linkedName} Seamless Co-op {orig} {ov}"),
+                };
+                entries.Add(rec);
+                entryMap[rec.Key] = rec;
+            }
         }
 
         entries.Sort((a, b) =>
@@ -818,7 +886,7 @@ public sealed class MainForm : Form
             .ToList();
 
         string desc = layerOrder.Count > 0 ? string.Join(" + ", layerOrder) : "Vanilla Data0.bdt";
-        return (bhd5, oodle, mergedArchives, conflicts, entries, entryMap, sameTextGroups, orderedPresent, desc);
+        return (bhd5, oodle, seamlessLocale, mergedArchives, conflicts, entries, entryMap, sameTextGroups, orderedPresent, desc);
     }
 
     private static bool TryResolveItemName(Dictionary<int, string> nameTable, int tid, out string name)
@@ -855,23 +923,22 @@ public sealed class MainForm : Form
         _suppressComboEvents = false;
     }
 
-    private string? GetOverride(string archive, string fmgName, int tid)
+    private string? GetOverride(string archive, string fmgName, string idKey)
     {
         var map = _overrides.GetArchiveMap(archive);
-        if (map.TryGetValue(fmgName, out var idMap) && idMap.TryGetValue(tid.ToString(), out string? val))
+        if (map.TryGetValue(fmgName, out var idMap) && idMap.TryGetValue(idKey, out string? val))
             return val;
         return null;
     }
 
-    private void SetOverride(string archive, string fmgName, int tid, string? newText)
+    private void SetOverride(string archive, string fmgName, string idKey, string? newText)
     {
         var map = _overrides.GetArchiveMap(archive);
-        string tidStr = tid.ToString();
         if (newText is null)
         {
             if (map.TryGetValue(fmgName, out var idMap))
             {
-                idMap.Remove(tidStr);
+                idMap.Remove(idKey);
                 if (idMap.Count == 0)
                     map.Remove(fmgName);
             }
@@ -883,12 +950,12 @@ public sealed class MainForm : Form
                 idMap = new Dictionary<string, string>();
                 map[fmgName] = idMap;
             }
-            idMap[tidStr] = newText;
+            idMap[idKey] = newText;
         }
 
-        if (_entryMap.TryGetValue((archive, fmgName, tid), out var rec))
+        if (_entryMap.TryGetValue((archive, fmgName, idKey), out var rec))
         {
-            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.Tid} {rec.LinkedName} {rec.SourceLabel} {rec.OrigText} {newText ?? ""}");
+            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.IdKey} {rec.LinkedName} {rec.SourceLabel} {rec.OrigText} {newText ?? ""}");
         }
     }
 
@@ -931,7 +998,7 @@ public sealed class MainForm : Form
             if (targetFmg is not null && !string.Equals(rec.FmgName, targetFmg, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            bool isEdited = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
+            bool isEdited = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
             if (onlyEdited && !isEdited)
                 continue;
             if (onlyConflicts && rec.Conflict is null)
@@ -970,7 +1037,7 @@ public sealed class MainForm : Form
             return;
 
         EntryRecord rec = _filteredEntries[e.ItemIndex];
-        string? ov = GetOverride(rec.Archive, rec.FmgName, rec.Tid);
+        string? ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
         bool isEdited = ov is not null;
         string displayTxt = (ov ?? rec.OrigText).Replace("\r\n", " ").Replace("\n", " ↵ ");
         if (rec.InfusionCopyCount > 0)
@@ -981,7 +1048,7 @@ public sealed class MainForm : Form
         string badge = isEdited ? "★" : (rec.Conflict is not null ? "!" : "");
         var item = new ListViewItem(badge);
         item.SubItems.Add(TextMetadata.GetFmgLabel(rec.FmgName, UiLang));
-        item.SubItems.Add(rec.Tid.ToString());
+        item.SubItems.Add(rec.IdKey);
         item.SubItems.Add(rec.LinkedName);
         item.SubItems.Add(displayTxt);
         if (isEdited)
@@ -1007,7 +1074,7 @@ public sealed class MainForm : Form
         LoadEntryIntoEditor(rec.Key);
     }
 
-    private void SelectEntryByKey((string Archive, string FmgName, int Tid) key)
+    private void SelectEntryByKey((string Archive, string FmgName, string IdKey) key)
     {
         if (key == _selectedKey)
             return;
@@ -1029,7 +1096,7 @@ public sealed class MainForm : Form
 
     private void UpdateEntryHeaderAndConflict(EntryRecord rec)
     {
-        string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.Tid}";
+        string title = $"{TextMetadata.GetFmgLabel(rec.FmgName, UiLang)} ({rec.FmgName}) • ID {rec.IdKey}";
         if (!string.IsNullOrEmpty(rec.LinkedName))
             title += $" — {rec.LinkedName}";
         if (!string.IsNullOrEmpty(rec.SourceLabel) && !string.Equals(rec.SourceLabel, "Vanilla", StringComparison.OrdinalIgnoreCase))
@@ -1051,7 +1118,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private void LoadEntryIntoEditor((string Archive, string FmgName, int Tid) key)
+    private void LoadEntryIntoEditor((string Archive, string FmgName, string IdKey) key)
     {
         if (!_entryMap.TryGetValue(key, out var rec))
             return;
@@ -1062,7 +1129,7 @@ public sealed class MainForm : Form
 
         _origBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
 
-        string? saved = GetOverride(rec.Archive, rec.FmgName, rec.Tid);
+        string? saved = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
         string initVal = (saved ?? rec.OrigText).Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
 
         _suppressDirty = true;
@@ -1074,15 +1141,16 @@ public sealed class MainForm : Form
         RefreshTagWarning();
 
         _currentSiblings = _sameTextGroups.TryGetValue((rec.Archive, rec.FmgName, rec.OrigText), out var sibs)
-            ? new List<int>(sibs)
-            : new List<int> { rec.Tid };
+            ? new List<string>(sibs)
+            : new List<string> { rec.IdKey };
 
         int otherCount = _currentSiblings.Count - 1;
         if (otherCount > 0)
         {
             _syncCopiesChk.Text = string.Format(UiStrings.T(UiLang, "SyncCopies"), otherCount);
-            bool sameWeaponGroup = rec.FmgName.StartsWith("Weapon", StringComparison.OrdinalIgnoreCase) &&
-                                   _currentSiblings.All(s => s / 10000 == rec.Tid / 10000);
+            bool sameWeaponGroup = rec.Archive != SeamlessCoopLocale.ArchiveKey &&
+                                   rec.FmgName.StartsWith("Weapon", StringComparison.OrdinalIgnoreCase) &&
+                                   _currentSiblings.All(s => int.TryParse(s, out int stid) && stid / 10000 == rec.Tid / 10000);
             _syncCopiesChk.Checked = sameWeaponGroup;
             _syncCopiesChk.Visible = true;
         }
@@ -1096,6 +1164,44 @@ public sealed class MainForm : Form
     private void RefreshRelatedTabs(EntryRecord rec)
     {
         _relatedPanel.Controls.Clear();
+        if (rec.Archive == SeamlessCoopLocale.ArchiveKey)
+        {
+            var (stem, _) = SeamlessCoopLocale.ParseItemKey(rec.IdKey);
+            if (stem is not null)
+            {
+                bool any = false;
+                foreach (var (prefix, tabKey) in new[]
+                {
+                    ("MODGOODSNAME_", "Name"),
+                    ("MODGOODSINFO_", "Info"),
+                    ("MODGOODSDESC_", "Description"),
+                })
+                {
+                    string targetIdKey = prefix + stem;
+                    if (!_entryMap.TryGetValue((SeamlessCoopLocale.ArchiveKey, SeamlessCoopLocale.ItemsCategory, targetIdKey), out var targetRec))
+                        continue;
+                    any = true;
+                    var btn = new Button
+                    {
+                        Text = UiStrings.GetTabLabel(tabKey, UiLang),
+                        UseMnemonic = false,
+                        AutoSize = true,
+                        Margin = new Padding(0, 0, 6, 0),
+                    };
+                    DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
+                    var targetKey = targetRec.Key;
+                    btn.Click += (_, _) => SelectEntryByKey(targetKey);
+                    _relatedPanel.Controls.Add(btn);
+                }
+                _relatedPanel.Visible = any;
+            }
+            else
+            {
+                _relatedPanel.Visible = false;
+            }
+            return;
+        }
+
         string? family = TextMetadata.GetFamilyForFmg(rec.FmgName);
         if (family is not null && TextMetadata.PairedFamilies.TryGetValue(family, out var famInfo))
         {
@@ -1135,9 +1241,9 @@ public sealed class MainForm : Form
 
     private bool TryFindTargetRec(string archive, string fmgName, int tid, out EntryRecord? targetRec)
     {
-        if (_entryMap.TryGetValue((archive, fmgName, tid), out targetRec))
+        if (_entryMap.TryGetValue((archive, fmgName, tid.ToString()), out targetRec))
             return true;
-        if (tid % 10000 != 0 && _entryMap.TryGetValue((archive, fmgName, (tid / 10000) * 10000), out targetRec))
+        if (tid % 10000 != 0 && _entryMap.TryGetValue((archive, fmgName, ((tid / 10000) * 10000).ToString()), out targetRec))
             return true;
         targetRec = null;
         return false;
@@ -1161,7 +1267,7 @@ public sealed class MainForm : Form
         }
 
         string cur = _editBox.Text.Replace("\r\n", "\n");
-        var report = TextValidator.Validate(rec.OrigText, cur, UiLang);
+        var report = TextValidator.Validate(rec.OrigText, cur, UiLang, checkBracePlaceholders: rec.Archive == SeamlessCoopLocale.ArchiveKey);
         _tagWarnLbl.ForeColor = report.HasCrashRisk ? DarkTheme.FgError : DarkTheme.FgWarn;
         _tagWarnLbl.Text = string.Join(" | ", report.Issues.Select(i => i.Message));
     }
@@ -1174,19 +1280,19 @@ public sealed class MainForm : Form
         string newVal = _editBox.Text.Replace("\r\n", "\n");
         var targets = _syncCopiesChk.Checked && _currentSiblings.Count > 1
             ? _currentSiblings
-            : new List<int> { rec.Tid };
+            : new List<string> { rec.IdKey };
 
-        foreach (int tid in targets)
+        foreach (string idKey in targets)
         {
-            string orig = _entryMap.TryGetValue((rec.Archive, rec.FmgName, tid), out var tr) ? tr.OrigText : rec.OrigText;
-            SetOverride(rec.Archive, rec.FmgName, tid, newVal == orig ? null : newVal);
+            string orig = _entryMap.TryGetValue((rec.Archive, rec.FmgName, idKey), out var tr) ? tr.OrigText : rec.OrigText;
+            SetOverride(rec.Archive, rec.FmgName, idKey, newVal == orig ? null : newVal);
         }
 
         ModProject.SaveOverrides(_cfg.Language, _overrides);
         _dirtyEditor = false;
         _hasUnbuiltChanges = true;
         UpdateBuildButtonText();
-        bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.Tid) is not null;
+        bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
         _dirtyLbl.Text = editedNow ? UiStrings.T(UiLang, "Saved") : UiStrings.T(UiLang, "ResetDone");
         UpdateEditedCounter();
         UpdateStatusBar();
@@ -1207,10 +1313,10 @@ public sealed class MainForm : Form
 
         var targets = _syncCopiesChk.Checked && _currentSiblings.Count > 1
             ? _currentSiblings
-            : new List<int> { rec.Tid };
+            : new List<string> { rec.IdKey };
 
-        foreach (int tid in targets)
-            SetOverride(rec.Archive, rec.FmgName, tid, null);
+        foreach (string idKey in targets)
+            SetOverride(rec.Archive, rec.FmgName, idKey, null);
 
         ModProject.SaveOverrides(_cfg.Language, _overrides);
 
@@ -1299,14 +1405,15 @@ public sealed class MainForm : Form
         Cursor = Cursors.WaitCursor;
         try
         {
-            var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle, preloadedMerged: _mergedArchives);
+            var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle, preloadedMerged: _mergedArchives, preloadedSeamless: _seamlessLocale);
             _hasUnbuiltChanges = false;
             UpdateBuildButtonText();
             string outDir = Path.GetDirectoryName(results[0].OutputPath) ?? ModProject.ResolveOutputDir(_cfg);
             var lines = new List<string> { string.Format(UiStrings.T(UiLang, "BuildSuccessHeader"), outDir) };
             foreach (var r in results)
             {
-                lines.Add($"• {Path.GetFileName(r.OutputPath)}: {r.AppliedCount} edit(s) [{r.SourceAlgo} -> {r.OutputAlgo}]");
+                string label = r.ArchiveKey == SeamlessCoopLocale.ArchiveKey ? r.OutputPath : Path.GetFileName(r.OutputPath);
+                lines.Add($"• {label}: {r.AppliedCount} edit(s) [{r.SourceAlgo} -> {r.OutputAlgo}]");
             }
             _statusLbl.Text = outDir;
             MessageBox.Show(this, string.Join(Environment.NewLine, lines), UiStrings.T(UiLang, "BuildSuccessTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1327,21 +1434,20 @@ public sealed class MainForm : Form
     private List<string> CollectBuildCrashRisks()
     {
         var list = new List<string>();
-        foreach (string archKey in new[] { "item", "menu" })
+        foreach (string archKey in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
         {
+            bool isSeamless = archKey == SeamlessCoopLocale.ArchiveKey;
             foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(archKey))
             {
-                foreach (var (tidStr, ovText) in idMap)
+                foreach (var (idKey, ovText) in idMap)
                 {
-                    if (!int.TryParse(tidStr, out int tid))
+                    if (!_entryMap.TryGetValue((archKey, fmgName, idKey), out var rec))
                         continue;
-                    if (!_entryMap.TryGetValue((archKey, fmgName, tid), out var rec))
-                        continue;
-                    var report = TextValidator.Validate(rec.OrigText, ovText, UiLang);
+                    var report = TextValidator.Validate(rec.OrigText, ovText, UiLang, checkBracePlaceholders: isSeamless);
                     foreach (var issue in report.Issues)
                     {
                         if (issue.Severity == ValidationSeverity.CrashRisk)
-                            list.Add($"• {fmgName} #{tid}: {issue.Message}");
+                            list.Add($"• {fmgName} #{idKey}: {issue.Message}");
                     }
                 }
             }

@@ -24,6 +24,9 @@ public sealed class AppConfig
     [JsonPropertyName("compression")]
     public string Compression { get; set; } = "krak";
 
+    [JsonPropertyName("seamless_coop_dir")]
+    public string SeamlessCoopDir { get; set; } = "";
+
     [JsonPropertyName("check_updates_on_startup")]
     public bool CheckUpdatesOnStartup { get; set; } = true;
 }
@@ -39,14 +42,24 @@ public sealed class OverridesDocument
     [JsonPropertyName("menu")]
     public Dictionary<string, Dictionary<string, string>> Menu { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    [JsonPropertyName("seamless_coop")]
+    public Dictionary<string, Dictionary<string, string>> SeamlessCoop { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Dictionary<string, Dictionary<string, string>> GetArchiveMap(string archiveKey)
     {
-        return archiveKey == "item" ? Item : Menu;
+        return archiveKey switch
+        {
+            "item" => Item,
+            SeamlessCoopLocale.ArchiveKey => SeamlessCoop,
+            _ => Menu,
+        };
     }
 
     public int CountAll()
     {
-        return Item.Values.Sum(d => d.Count) + Menu.Values.Sum(d => d.Count);
+        return Item.Values.Sum(d => d.Count) +
+               Menu.Values.Sum(d => d.Count) +
+               SeamlessCoop.Values.Sum(d => d.Count);
     }
 }
 
@@ -152,8 +165,9 @@ public static class ModProject
             var doc = JsonSerializer.Deserialize<OverridesDocument>(File.ReadAllText(path), JsonOptions);
             if (doc is not null)
             {
-                doc.Item = new Dictionary<string, Dictionary<string, string>>(doc.Item, StringComparer.OrdinalIgnoreCase);
-                doc.Menu = new Dictionary<string, Dictionary<string, string>>(doc.Menu, StringComparer.OrdinalIgnoreCase);
+                doc.Item = new Dictionary<string, Dictionary<string, string>>(doc.Item ?? new(), StringComparer.OrdinalIgnoreCase);
+                doc.Menu = new Dictionary<string, Dictionary<string, string>>(doc.Menu ?? new(), StringComparer.OrdinalIgnoreCase);
+                doc.SeamlessCoop = new Dictionary<string, Dictionary<string, string>>(doc.SeamlessCoop ?? new(), StringComparer.OrdinalIgnoreCase);
                 return doc;
             }
         }
@@ -333,7 +347,9 @@ public static class ModProject
         Bhd5Reader? bhd5,
         OodleNative? oodle,
         string? outputDirOverride = null,
-        Dictionary<string, MergedArchive>? preloadedMerged = null)
+        Dictionary<string, MergedArchive>? preloadedMerged = null,
+        LoadedSeamlessLocale? preloadedSeamless = null,
+        string? seamlessOutDirOverride = null)
     {
         string outRoot = outputDirOverride ?? ResolveOutputDir(cfg);
         string msgOutDir = Path.Combine(outRoot, "msg", cfg.Language);
@@ -389,6 +405,24 @@ public static class ModProject
                 patchRes.OutputAlgo,
                 patchRes.OutputBytes.Length,
                 merged.ActiveLayers.Count));
+        }
+
+        LoadedSeamlessLocale? seamless = preloadedSeamless;
+        if (seamless is null)
+        {
+            string? resolvedGameDir = GameLocator.FindGameDirectory(cfg.GameDir);
+            string? localeDir = SeamlessCoopLocale.FindLocaleDirectory(cfg.SeamlessCoopDir, resolvedGameDir, cfg.ModOverlayDir);
+            if (localeDir is not null)
+                seamless = SeamlessCoopLocale.Load(localeDir, cfg.Language);
+        }
+        if (seamless is not null)
+        {
+            var seamlessSummary = SeamlessCoopLocale.BuildLocaleFile(
+                seamless,
+                overrides.SeamlessCoop,
+                seamlessOutDirOverride);
+            if (seamlessSummary is not null)
+                summaries.Add(seamlessSummary);
         }
 
         if (summaries.Count == 0)

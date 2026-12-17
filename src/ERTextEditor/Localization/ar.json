@@ -77,7 +77,9 @@
     "HtmlTagWarn": "تنبيه: وسم <font> غير مغلق",
     "NullCharError": "خطر انهيار اللعبة: النص يحتوي على محرف صفري محظور",
     "BuildSafetyTitle": "تم اكتشاف خطر محتمل لانهيار اللعبة",
-    "BuildSafetyPrompt": "تم العثور على {0} تعديل(ات) بها أخطاء خطيرة في عناصر التنسيق (%s/%d) قد تسبب انهيار Elden Ring:\n\n{1}\n\nهل تريد البناء على أي حال؟"
+    "BuildSafetyPrompt": "تم العثور على {0} تعديل(ات) بها أخطاء خطيرة في عناصر التنسيق (%s/%d) قد تسبب انهيار Elden Ring:\n\n{1}\n\nهل تريد البناء على أي حال؟",
+    "SeamlessDirLbl": "مجلد locale لـ Seamless Co-op (اختياري):",
+    "BraceCrashError": "خطر خطأ في التنسيق: عدم تطابق {{}} (الأصل: {0}، تعديلك: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "الأسلحة — الأسماء",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "إشعارات الشبكة",
     "MovieSubtitle.fmg": "ترجمة المشاهد",
     "TextEmbedImageName_win64.fmg": "أيقونات النص المضمنة",
-    "ToS_win64.fmg": "شروط الخدمة"
+    "ToS_win64.fmg": "شروط الخدمة",
+    "SeamlessCoop_Items.json": "Seamless Co-op — العناصر",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — القوائم والرسائل"
   },
   "tabs": {
     "Name": "الاسم",

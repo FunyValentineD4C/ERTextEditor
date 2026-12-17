@@ -77,7 +77,9 @@
     "HtmlTagWarn": "Внимание: незакрытый тег <font>",
     "NullCharError": "РИСК ВЫЛЕТА: текст содержит запрещённый нулевой символ",
     "BuildSafetyTitle": "Обнаружен риск вылета игры",
-    "BuildSafetyPrompt": "Найдено правок с опасной поломкой форматных тегов (%s/%d): {0} шт. Это может вызвать вылет Elden Ring:\n\n{1}\n\nВсё равно собрать мод?"
+    "BuildSafetyPrompt": "Найдено правок с опасной поломкой форматных тегов (%s/%d): {0} шт. Это может вызвать вылет Elden Ring:\n\n{1}\n\nВсё равно собрать мод?",
+    "SeamlessDirLbl": "Папка locale Seamless Co-op (необязательно):",
+    "BraceCrashError": "ОШИБКА ФОРМАТА: несовпадение {{}} (в оригинале: {0}, у вас: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "Оружие — названия",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "Сетевые уведомления",
     "MovieSubtitle.fmg": "Субтитры роликов",
     "TextEmbedImageName_win64.fmg": "Встроенные иконки текста",
-    "ToS_win64.fmg": "Пользовательское соглашение"
+    "ToS_win64.fmg": "Пользовательское соглашение",
+    "SeamlessCoop_Items.json": "Seamless Co-op — Предметы",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — Меню и сообщения"
   },
   "tabs": {
     "Name": "Название",

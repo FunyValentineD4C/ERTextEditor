@@ -77,7 +77,9 @@
     "HtmlTagWarn": "Aviso: etiqueta <font> sin cerrar",
     "NullCharError": "RIESGO DE CRASH: el texto contiene un carácter nulo prohibido",
     "BuildSafetyTitle": "Posible riesgo de cierre detectado",
-    "BuildSafetyPrompt": "Se encontraron {0} ediciones con errores peligrosos de formato (%s/%d) que pueden cerrar Elden Ring:\n\n{1}\n\n¿Compilar de todos modos?"
+    "BuildSafetyPrompt": "Se encontraron {0} ediciones con errores peligrosos de formato (%s/%d) que pueden cerrar Elden Ring:\n\n{1}\n\n¿Compilar de todos modos?",
+    "SeamlessDirLbl": "Carpeta locale de Seamless Co-op (opcional):",
+    "BraceCrashError": "RIESGO DE ERROR DE FORMATO: {{}} no coincide (original: {0}, nuevo: {1})"
   },
   "fmg": {
     "WeaponName.fmg": "Armas — Nombres",
@@ -124,7 +126,9 @@
     "NetworkMessage.fmg": "Notificaciones de red",
     "MovieSubtitle.fmg": "Subtítulos de cinemáticas",
     "TextEmbedImageName_win64.fmg": "Íconos incrustados en texto",
-    "ToS_win64.fmg": "Términos de servicio"
+    "ToS_win64.fmg": "Términos de servicio",
+    "SeamlessCoop_Items.json": "Seamless Co-op — Objetos",
+    "SeamlessCoop_Messages.json": "Seamless Co-op — Menús y mensajes"
   },
   "tabs": {
     "Name": "Nombre",

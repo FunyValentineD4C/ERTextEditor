@@ -10,6 +10,7 @@ public sealed class SettingsDialog : Form
     private readonly TextBox _gameDirBox = new();
     private readonly TextBox _modDirBox = new();
     private readonly TextBox _outputDirBox = new();
+    private readonly TextBox _seamlessDirBox = new();
     private readonly ComboBox _compCombo = new();
     private readonly CheckBox _checkUpdatesChk = new();
 
@@ -20,8 +21,8 @@ public sealed class SettingsDialog : Form
 
         Text = UiStrings.T(_uiLang, "SettingsTitle");
         Width = 1020;
-        Height = 400;
-        MinimumSize = new Size(860, 380);
+        Height = 450;
+        MinimumSize = new Size(860, 430);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -41,7 +42,7 @@ public sealed class SettingsDialog : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(16),
             ColumnCount = 4,
-            RowCount = 8,
+            RowCount = 9,
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -51,6 +52,7 @@ public sealed class SettingsDialog : Form
         _gameDirBox.Text = _cfg.GameDir;
         _modDirBox.Text = _cfg.ModOverlayDir;
         _outputDirBox.Text = _cfg.OutputDir;
+        _seamlessDirBox.Text = _cfg.SeamlessCoopDir;
 
         AddPathRow(layout, 0, "GameDirLbl", _gameDirBox, UiStrings.T(_uiLang, "AutoDetect"), () =>
         {
@@ -61,6 +63,12 @@ public sealed class SettingsDialog : Form
 
         AddPathRow(layout, 1, "ModDirLbl", _modDirBox, UiStrings.T(_uiLang, "ClearBtn"), () => _modDirBox.Text = "");
         AddPathRow(layout, 2, "OutputDirLbl", _outputDirBox, UiStrings.T(_uiLang, "ClearBtn"), () => _outputDirBox.Text = "build");
+        AddPathRow(layout, 3, "SeamlessDirLbl", _seamlessDirBox, UiStrings.T(_uiLang, "AutoDetect"), () =>
+        {
+            string? found = SeamlessCoopLocale.FindLocaleDirectory("", _gameDirBox.Text.Trim(), _modDirBox.Text.Trim());
+            if (found is not null)
+                _seamlessDirBox.Text = found;
+        });
 
         var compLbl = new Label
         {
@@ -70,7 +78,7 @@ public sealed class SettingsDialog : Form
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 8, 10, 8),
         };
-        layout.Controls.Add(compLbl, 0, 3);
+        layout.Controls.Add(compLbl, 0, 4);
 
         _compCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         _compCombo.Dock = DockStyle.Fill;
@@ -79,7 +87,7 @@ public sealed class SettingsDialog : Form
         _compCombo.Items.Add(UiStrings.T(_uiLang, "CompKrak"));
         _compCombo.Items.Add(UiStrings.T(_uiLang, "CompZstd"));
         _compCombo.SelectedIndex = string.Equals(_cfg.Compression, "zstd", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-        layout.Controls.Add(_compCombo, 1, 3);
+        layout.Controls.Add(_compCombo, 1, 4);
         layout.SetColumnSpan(_compCombo, 3);
 
         _checkUpdatesChk.Text = UiStrings.T(_uiLang, "CheckUpdatesStartup");
@@ -87,7 +95,7 @@ public sealed class SettingsDialog : Form
         _checkUpdatesChk.AutoSize = true;
         _checkUpdatesChk.Checked = _cfg.CheckUpdatesOnStartup;
         _checkUpdatesChk.Margin = new Padding(0, 8, 0, 4);
-        layout.Controls.Add(_checkUpdatesChk, 0, 4);
+        layout.Controls.Add(_checkUpdatesChk, 0, 5);
         layout.SetColumnSpan(_checkUpdatesChk, 4);
 
         var hintLbl = new Label
@@ -98,7 +106,7 @@ public sealed class SettingsDialog : Form
             AutoSize = true,
             Margin = new Padding(0, 8, 0, 8),
         };
-        layout.Controls.Add(hintLbl, 0, 5);
+        layout.Controls.Add(hintLbl, 0, 6);
         layout.SetColumnSpan(hintLbl, 4);
 
         var btnPanel = new FlowLayoutPanel
@@ -121,7 +129,7 @@ public sealed class SettingsDialog : Form
 
         btnPanel.Controls.Add(saveBtn);
         btnPanel.Controls.Add(cancelBtn);
-        layout.Controls.Add(btnPanel, 0, 7);
+        layout.Controls.Add(btnPanel, 0, 8);
         layout.SetColumnSpan(btnPanel, 4);
 
         Controls.Add(layout);
@@ -167,6 +175,7 @@ public sealed class SettingsDialog : Form
         _cfg.GameDir = _gameDirBox.Text.Trim();
         _cfg.ModOverlayDir = _modDirBox.Text.Trim();
         _cfg.OutputDir = string.IsNullOrWhiteSpace(_outputDirBox.Text) ? "build" : _outputDirBox.Text.Trim();
+        _cfg.SeamlessCoopDir = _seamlessDirBox.Text.Trim();
         _cfg.Compression = _compCombo.SelectedIndex == 1 ? "zstd" : "krak";
         _cfg.CheckUpdatesOnStartup = _checkUpdatesChk.Checked;
         ModProject.SaveConfig(_cfg);
