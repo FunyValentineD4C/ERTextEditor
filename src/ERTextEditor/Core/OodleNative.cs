@@ -39,12 +39,16 @@ public sealed unsafe class OodleNative : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate long OodleGetBufferSizeDelegate(long rawSize);
 
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate uint* OodleGetDefaultOptionsDelegate(int compressor, int level);
+
     private readonly OodleDecompressDelegate _decompress;
     private readonly OodleCompressDelegate? _compress;
     private readonly OodleGetBufferSizeDelegate? _getBufSize;
+    private readonly OodleGetDefaultOptionsDelegate? _getDefaultOptions;
 
     public string DllPath { get; }
-    public bool SupportsCompression => _compress is not null && _getBufSize is not null;
+    public bool SupportsCompression => _compress is not null && _getBufSize is not null && _getDefaultOptions is not null;
 
     private OodleNative(nint handle, string dllPath)
     {
@@ -56,10 +60,12 @@ public sealed unsafe class OodleNative : IDisposable
         _decompress = Marshal.GetDelegateForFunctionPointer<OodleDecompressDelegate>(decPtr);
 
         if (NativeLibrary.TryGetExport(handle, "OodleLZ_Compress", out nint compPtr) &&
-            NativeLibrary.TryGetExport(handle, "OodleLZ_GetCompressedBufferSizeNeeded", out nint bufPtr))
+            NativeLibrary.TryGetExport(handle, "OodleLZ_GetCompressedBufferSizeNeeded", out nint bufPtr) &&
+            NativeLibrary.TryGetExport(handle, "OodleLZ_CompressOptions_GetDefault", out nint optPtr))
         {
             _compress = Marshal.GetDelegateForFunctionPointer<OodleCompressDelegate>(compPtr);
             _getBufSize = Marshal.GetDelegateForFunctionPointer<OodleGetBufferSizeDelegate>(bufPtr);
+            _getDefaultOptions = Marshal.GetDelegateForFunctionPointer<OodleGetDefaultOptionsDelegate>(optPtr);
         }
     }
 
@@ -95,12 +101,19 @@ public sealed unsafe class OodleNative : IDisposable
 
     public byte[] CompressKraken(ReadOnlySpan<byte> raw, int level = 6)
     {
-        if (_compress is null || _getBufSize is null)
+        if (_compress is null || _getBufSize is null || _getDefaultOptions is null)
             throw new NotSupportedException("Loaded oo2core DLL does not export OodleLZ_Compress.");
 
         long maxNeeded = _getBufSize(raw.Length);
         if (maxNeeded <= 0)
             maxNeeded = raw.Length + 65536;
+
+        uint* defOpts = _getDefaultOptions(8, level);
+        uint* opts = stackalloc uint[14];
+        for (int i = 0; i < 14; i++)
+            opts[i] = defOpts[i];
+        // Elden Ring's DCX_KRAK decoder requires independent 256 KB seek chunks (seekChunkReset = 1).
+        opts[2] = 1;
 
         byte[] buf = new byte[maxNeeded];
         long compLen;
@@ -108,7 +121,7 @@ public sealed unsafe class OodleNative : IDisposable
         fixed (byte* pBuf = buf)
         {
             // Compressor 8 = Kraken, Level 6 = Optimal2
-            compLen = _compress(8, pRaw, raw.Length, pBuf, level, 0, 0, 0, 0, 0);
+            compLen = _compress(8, pRaw, raw.Length, pBuf, level, (nint)opts, 0, 0, 0, 0);
         }
 
         if (compLen <= 0 || compLen > buf.Length)
