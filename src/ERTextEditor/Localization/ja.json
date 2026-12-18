@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "切り替え",
     "ProfileDeleteConfirm": "プロファイル「{0}」と保存された編集内容を完全に削除しますか？",
     "ProfileNameInvalid": "重複しない空でないプロファイル名を入力してください。",
-    "MenuUiLang": "表示言語"
+    "MenuUiLang": "表示言語",
+    "NpcFilterAll": "すべてのNPC ({0})",
+    "NpcLinesBtn": "NPCのセリフ一覧 ({0})",
+    "NpcNameBtn": "NPC名",
+    "NpcClearFilter": "✕ NPC解除",
+    "NpcUnknownGroup": "その他 / 不明"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名前",
@@ -214,6 +219,8 @@
     "Info": "簡易説明",
     "Info2": "情報 2",
     "Description": "詳細",
-    "Dialog": "ダイアログ"
+    "Dialog": "ダイアログ",
+    "TalkMain": "メイン会話",
+    "TalkFemaleAlt": "女性主人公差分"
   }
 }

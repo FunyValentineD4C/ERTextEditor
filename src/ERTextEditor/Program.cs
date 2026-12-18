@@ -282,6 +282,12 @@ internal static class Program
         // 7d. Profiles & v1.3.0 migration checks
         VerifyProfilesAndMigration(outDir);
 
+        // 7e. Automatic NPC dialogue speaker mapping checks
+        VerifyNpcDialogueMapping(bhd5, oodle);
+
+        // 7f. Audit regression tests (validator, parser bounds, import/export, backups, sanitization)
+        VerifyAuditRegressions(outDir, bhd5, oodle);
+
         // 8. End-to-end KRAK build + round-trip
         var cfg = new AppConfig
         {
@@ -788,6 +794,226 @@ internal static class Program
         nameBytes.CopyTo(bnd, nameOffset);
         blob.CopyTo(bnd, dataStart);
         return bnd;
+    }
+
+    private static void VerifyNpcDialogueMapping(Bhd5Reader bhd5, OodleNative oodle)
+    {
+        Dictionary<int, string> LoadNpcNames(string lang, out Dictionary<int, string> talkMsgs)
+        {
+            if (!bhd5.TryReadMsgArchive(lang, "item", out byte[] itemRaw, out _) ||
+                !bhd5.TryReadMsgArchive(lang, "menu", out byte[] menuRaw, out _))
+            {
+                throw new FileNotFoundException($"Missing vanilla archives for {lang}");
+            }
+
+            var itemFmgs = Bnd4Fmg.LoadArchiveFmgs(itemRaw, oodle);
+            var menuFmgs = Bnd4Fmg.LoadArchiveFmgs(menuRaw, oodle);
+
+            var npcs = new Dictionary<int, string>();
+            foreach (string fmg in new[] { "NpcName.fmg", "NpcName_dlc01.fmg", "NpcName_dlc02.fmg" })
+            {
+                if (itemFmgs.TryGetValue(fmg, out var tbl))
+                {
+                    foreach (var (k, v) in tbl)
+                        npcs[k] = v;
+                }
+            }
+
+            talkMsgs = new Dictionary<int, string>();
+            foreach (string fmg in new[] { "TalkMsg.fmg", "TalkMsg_dlc01.fmg", "TalkMsg_dlc02.fmg" })
+            {
+                if (menuFmgs.TryGetValue(fmg, out var tbl))
+                {
+                    foreach (var (k, v) in tbl)
+                        talkMsgs[k] = v;
+                }
+            }
+            return npcs;
+        }
+
+        var ruNpc = LoadNpcNames("rusru", out var ruTalk);
+        var enNpc = LoadNpcNames("engus", out var enTalk);
+        string? LookupRu(int id) => ruNpc.TryGetValue(id, out string? v) ? v : null;
+        string? LookupEn(int id) => enNpc.TryGetValue(id, out string? v) ? v : null;
+
+        var ruGideon = NpcDialogueMapper.ResolveSpeaker(324001000, LookupRu)
+            ?? throw new InvalidOperationException("Failed to resolve Russian Gideon speaker.");
+        if (ruGideon.SpeakerKey != "npc:324" || !ruGideon.DisplayName.Contains("Гидеон", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Unexpected Russian Gideon mapping: {ruGideon}");
+
+        int ruGideonCount = ruTalk
+            .Where(kv => !TextMetadata.IsPlaceholderText(kv.Value, kv.Key))
+            .Count(kv => NpcDialogueMapper.ResolveSpeaker(kv.Key, LookupRu)?.SpeakerKey == "npc:324");
+        if (ruGideonCount < 240)
+            throw new InvalidDataException($"Expected >= 240 Gideon lines in rusru, found {ruGideonCount}");
+
+        var enGideon = NpcDialogueMapper.ResolveSpeaker(324001000, LookupEn)
+            ?? throw new InvalidOperationException("Failed to resolve English Gideon speaker.");
+        if (!enGideon.DisplayName.Contains("Gideon", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Unexpected English Gideon mapping: {enGideon}");
+
+        // Collision guards
+        var ru101 = NpcDialogueMapper.ResolveSpeaker(101001000, LookupRu)
+            ?? throw new InvalidOperationException("Failed to resolve speaker 101.");
+        if (ru101.SpeakerKey != "npc:101" || ru101.DisplayName.Contains("Поток", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"101 collision guard failed (rusru): {ru101}");
+        var en101 = NpcDialogueMapper.ResolveSpeaker(101001000, LookupEn)
+            ?? throw new InvalidOperationException("Failed to resolve English speaker 101.");
+        if (en101.DisplayName.Contains("Torrent", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"101 collision guard failed (engus): {en101}");
+
+        var ru320 = NpcDialogueMapper.ResolveSpeaker(320001000, LookupRu)
+            ?? throw new InvalidOperationException("Failed to resolve Russian Roderika.");
+        var en320 = NpcDialogueMapper.ResolveSpeaker(320001000, LookupEn)
+            ?? throw new InvalidOperationException("Failed to resolve English Roderika.");
+        if (!ru320.DisplayName.Contains("Родерика", StringComparison.OrdinalIgnoreCase) ||
+            !en320.DisplayName.Contains("Roderika", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"320 Roderika mapping failed: ru='{ru320.DisplayName}', en='{en320.DisplayName}'");
+        }
+
+        var enDlc107 = NpcDialogueMapper.ResolveSpeaker(1070600000, LookupEn)
+            ?? throw new InvalidOperationException("Failed to resolve DLC 107.");
+        if (enDlc107.SpeakerKey != "npc:dlc107" || enDlc107.DisplayName.Contains("Dragon-Man", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"DLC 107 collision guard failed: {enDlc107}");
+
+        // Shared speaker block splits
+        void AssertSplit(int tid, string expectedKey)
+        {
+            var sp = NpcDialogueMapper.ResolveSpeaker(tid, LookupEn)
+                ?? throw new InvalidOperationException($"Null split speaker for {tid}");
+            if (sp.SpeakerKey != expectedKey)
+                throw new InvalidDataException($"Split mismatch for {tid}: got '{sp.SpeakerKey}', expected '{expectedKey}'");
+        }
+        AssertSplit(310001000, "npc:310_irina");
+        AssertSplit(310021000, "npc:310_hyetta");
+        AssertSplit(318001000, "npc:318_yura");
+        AssertSplit(318080000, "npc:318_shabriri");
+
+        // Boss & DLC speaker assertions (English)
+        void AssertEnContains(int tid, string expectedKey, string expectedSubstr)
+        {
+            var sp = NpcDialogueMapper.ResolveSpeaker(tid, LookupEn)
+                ?? throw new InvalidOperationException($"Null speaker for {tid}");
+            if (sp.SpeakerKey != expectedKey || !sp.DisplayName.Contains(expectedSubstr, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Boss/DLC mismatch for {tid}: got key='{sp.SpeakerKey}', name='{sp.DisplayName}', expected='{expectedKey}' / '{expectedSubstr}'");
+        }
+        AssertEnContains(203900000, "npc:203", "Malenia");
+        AssertEnContains(204001000, "npc:204", "Morgott");
+        AssertEnContains(209900000, "npc:209", "Mohg");
+        AssertEnContains(1010300000, "npc:dlc101", "Messmer");
+        AssertEnContains(1040200000, "npc:dlc104", "Midra");
+        AssertEnContains(1130100000, "npc:dlc113", "Queelign");
+        int firstAnsbach = enTalk.Keys.First(id => id >= 1_000_000_000 && id / 10_000_000 == 116);
+        int firstLeda = enTalk.Keys.First(id => id >= 1_000_000_000 && id / 10_000_000 == 118);
+        AssertEnContains(firstAnsbach, "npc:dlc116", "Ansbach");
+        AssertEnContains(firstLeda, "npc:dlc118", "Leda");
+        AssertEnContains(1200100000, "npc:dlc120", "Ymir");
+        AssertEnContains(1250200000, "npc:dlc125", "Dryleaf");
+
+        // Reverse NpcName -> SpeakerKey checks
+        if (NpcDialogueMapper.TryGetSpeakerKeyForNpcNameId(132400) != "npc:324" ||
+            NpcDialogueMapper.TryGetSpeakerKeyForNpcNameId(902120000) != "npc:203" ||
+            NpcDialogueMapper.TryGetSpeakerKeyForNpcNameId(141600) != "npc:dlc116" ||
+            NpcDialogueMapper.TryGetSpeakerKeyForNpcNameId(110100) is not null)
+        {
+            throw new InvalidOperationException("Reverse NpcName -> SpeakerKey check failed.");
+        }
+
+        // Coverage across non-placeholder TalkMsg rows
+        var nonPlaceholder = enTalk.Where(kv => !TextMetadata.IsPlaceholderText(kv.Value, kv.Key)).ToList();
+        int mapped = nonPlaceholder.Count(kv => NpcDialogueMapper.ResolveSpeaker(kv.Key, LookupEn) is not null);
+        double pct = nonPlaceholder.Count > 0 ? (mapped * 100.0) / nonPlaceholder.Count : 0.0;
+        if (pct < 98.0)
+            throw new InvalidDataException($"TalkMsg speaker coverage {pct:F2}% below 98.0% threshold ({mapped}/{nonPlaceholder.Count}).");
+
+        Console.WriteLine($"Validated NpcDialogueMapper: Gideon(ru)={ruGideonCount} lines, coverage={mapped}/{nonPlaceholder.Count} ({pct:F1}%), splits/bosses/DLC/reverse OK.");
+    }
+
+    private static void VerifyAuditRegressions(string outDir, Bhd5Reader bhd5, OodleNative oodle)
+    {
+        // 1. TextValidator %n, %*d, %S, and unchanged angle-bracket false-positive guard
+        if (!TextValidator.Validate("HP: %d", "HP: %n", "en").HasCrashRisk)
+            throw new InvalidOperationException("%d -> %n must trigger CrashRisk.");
+        if (!TextValidator.Validate("Val: %d", "Val: %*d", "en").HasCrashRisk)
+            throw new InvalidOperationException("%*d must trigger CrashRisk.");
+        if (!TextValidator.Validate("Name: %s", "Name: %d", "en").HasCrashRisk ||
+            !TextValidator.Validate("Name: %S", "Name: %d", "en").HasCrashRisk)
+            throw new InvalidOperationException("%S/%s -> %d must trigger CrashRisk.");
+        if (TextValidator.Validate("HP < 50% -> ok", "HP < 50% -> fine", "en").HasWarnings)
+            throw new InvalidOperationException("Unchanged angle brackets produced false-positive TagBracket warning.");
+
+        // 2. NormalizeSearch single-pass equivalence
+        string norm = TextMetadata.NormalizeSearch("  \r\nЁжик\u00A0и\tМеч  ");
+        if (norm != "ежик и меч")
+            throw new InvalidDataException($"NormalizeSearch mismatch: '{norm}'");
+
+        // 3. ImportExportService edge cases (null JSON dicts, case-insensitivity, 4-col CSV header, mid-field quotes, XML ctrl chars)
+        string regDir = Path.Combine(outDir, "_audit_regressions");
+        if (Directory.Exists(regDir))
+            Directory.Delete(regDir, recursive: true);
+        Directory.CreateDirectory(regDir);
+
+        string nullJsonPath = Path.Combine(regDir, "null_fields.json");
+        File.WriteAllText(nullJsonPath, "{\"item\":{\"WeaponName.fmg\":{\"9040000\":\"Katana\"}},\"deleted\":null}");
+        var impDoc = ImportExportService.ImportJson(nullJsonPath);
+        if (impDoc.Deleted is null || impDoc.Menu is null || impDoc.Item["weaponname.fmg"]["9040000"] != "Katana")
+            throw new InvalidDataException("ImportJson null-coalescing / IgnoreCase normalization failed.");
+
+        string csv4Path = Path.Combine(regDir, "four_col.csv");
+        File.WriteAllText(csv4Path, "Archive,FmgName,IdKey,EditedText\nitem,WeaponName.fmg,9040000,5\" blade\n");
+        var csv4Rows = ImportExportService.ImportCsv(csv4Path);
+        if (csv4Rows.Count != 1 || csv4Rows[0].IdKey != "9040000" || csv4Rows[0].EditedText != "5\" blade")
+            throw new InvalidDataException($"CSV 4-col / unquoted quote regression failed: count={csv4Rows.Count}");
+
+        string xmlSanDir = Path.Combine(regDir, "xml_ctrl");
+        ImportExportService.ExportWitchyXmlFolder(xmlSanDir, new Dictionary<string, Dictionary<int, string>>
+        {
+            ["GoodsName.fmg"] = new() { [1] = "LineA\u0007Bell\nLineB" },
+        });
+        var (_, xmlSanEntries) = ImportExportService.ImportWitchyXmlFile(Path.Combine(xmlSanDir, "GoodsName.fmg.xml"));
+        if (xmlSanEntries[1] != "LineABell\nLineB")
+            throw new InvalidDataException("XML control character sanitization failed.");
+
+        // 4. Path sanitization, corrupt override backup, reserved Windows profile IDs
+        string safeLang = ModProject.SanitizeLangCode("..\\..\\evil");
+        if (safeLang.Contains('.') || safeLang.Contains('\\') || safeLang.Contains('/'))
+            throw new InvalidDataException($"SanitizeLangCode failed: '{safeLang}'");
+
+        string profRoot = Path.Combine(regDir, "prof_corrupt");
+        ProfileManager.InitializeAndMigrate(baseDirOverride: profRoot);
+        var conProf = ProfileManager.CreateProfile("con", baseDirOverride: profRoot);
+        if (string.Equals(conProf.Id, "con", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("ProfileManager failed to avoid Windows reserved device name 'con'.");
+
+        string ovPath = ModProject.GetOverridesPath("rusru", ProfileManager.DefaultProfileId, profRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(ovPath)!);
+        File.WriteAllText(ovPath, "{broken json!!!");
+        _ = ModProject.LoadOverrides("rusru", ProfileManager.DefaultProfileId, profRoot);
+        if (Directory.GetFiles(Path.GetDirectoryName(ovPath)!, "*.corrupt_*.bak").Length == 0)
+            throw new InvalidDataException("Corrupt overrides backup (.corrupt_*.bak) was not created.");
+
+        // 5. Seamless Co-op malformed JSON fallback
+        string scBadDir = Path.Combine(regDir, "sc_bad");
+        Directory.CreateDirectory(scBadDir);
+        File.WriteAllText(Path.Combine(scBadDir, "english.json"), "{ invalid");
+        if (SeamlessCoopLocale.Load(scBadDir, "engus") is not null)
+            throw new InvalidDataException("Expected null when Seamless Co-op JSON is corrupt.");
+
+        // 6. DcxCodec.PeekAlgorithm & malformed DCX bounds check
+        if (!bhd5.TryReadMsgArchive("engus", "item", out byte[] sampleDcx, out _))
+            throw new FileNotFoundException("Missing engus archive for PeekAlgorithm test.");
+        string peeked = DcxCodec.PeekAlgorithm(sampleDcx);
+        if (peeked is not ("KRAK" or "ZSTD" or "DFLT" or "NONE"))
+            throw new InvalidDataException($"Unexpected PeekAlgorithm result: {peeked}");
+
+        bool threwTruncated = false;
+        try { DcxCodec.Decompress(new byte[76], oodle, out _); }
+        catch (InvalidDataException) { threwTruncated = true; }
+        if (!threwTruncated)
+            throw new InvalidOperationException("Expected InvalidDataException for malformed 76-byte buffer.");
+
+        Console.WriteLine("Validated audit regressions: TextValidator, ImportExport, backups/sanitization, Seamless fallback, and parser bounds OK.");
     }
 
     private static string? GetArg(string[] args, string flag)

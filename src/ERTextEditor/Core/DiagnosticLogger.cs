@@ -130,6 +130,10 @@ public static class DiagnosticLogger
         string result = text;
         try
         {
+            string tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\', '/');
+            if (tempRoot.Length >= 4)
+                result = result.Replace(tempRoot, "%TEMP%", StringComparison.OrdinalIgnoreCase);
+
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
             if (userProfile.Length >= 4)
             {
@@ -235,7 +239,9 @@ public static class DiagnosticLogger
         }
         catch { }
         sb.AppendLine($"MemoryGcTotalMB: {GC.GetTotalMemory(false) / (1024.0 * 1024.0):F1}");
-        sb.AppendLine($"AppBaseDir: {_baseDir}");
+        string baseDirSnapshot;
+        lock (Sync) baseDirSnapshot = _baseDir;
+        sb.AppendLine($"AppBaseDir: {baseDirSnapshot}");
         sb.AppendLine($"LogDir: {LogDirectory}");
         sb.AppendLine();
 
@@ -366,10 +372,11 @@ public static class DiagnosticLogger
 
     private static void EnsureInitialized()
     {
-        bool needInit;
-        lock (Sync) needInit = !_initialized;
-        if (needInit)
-            Initialize();
+        lock (Sync)
+        {
+            if (!_initialized)
+                Initialize();
+        }
     }
 
     private static void WriteEntryLocked(string level, string category, string message)
@@ -390,8 +397,7 @@ public static class DiagnosticLogger
         }
         catch
         {
-            // Disable further disk writes if I/O breaks cleanly without throwing.
-            _diskEnabled = false;
+            // Transient file lock (e.g. AV scan or second reader) must not permanently disable logging.
         }
     }
 
@@ -404,7 +410,10 @@ public static class DiagnosticLogger
             if (!File.Exists(cur))
                 return;
 
-            bool shouldRotate = forceRotateOnStartup || new FileInfo(cur).Length >= MaxLogFileBytes;
+            long len = new FileInfo(cur).Length;
+            if (len == 0)
+                return;
+            bool shouldRotate = forceRotateOnStartup || len >= MaxLogFileBytes;
             if (!shouldRotate)
                 return;
 

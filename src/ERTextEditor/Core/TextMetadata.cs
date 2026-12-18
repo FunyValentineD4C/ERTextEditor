@@ -1,10 +1,12 @@
+using System.Buffers;
+using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
 namespace ERTextEditor.Core;
 
 public readonly record struct LanguageInfo(string Code, string DisplayName);
 
-public static class TextMetadata
+public static partial class TextMetadata
 {
     public static readonly IReadOnlyList<LanguageInfo> Languages = new[]
     {
@@ -76,8 +78,8 @@ public static class TextMetadata
         SeamlessCoopLocale.MessagesCategory,
     };
 
-    private static readonly Dictionary<string, int> FmgSortIndex =
-        FmgSortOrder.Select((name, idx) => (name, idx)).ToDictionary(x => x.name, x => x.idx, StringComparer.OrdinalIgnoreCase);
+    private static readonly FrozenDictionary<string, int> FmgSortIndex =
+        FmgSortOrder.Select((name, idx) => (name, idx)).ToFrozenDictionary(x => x.name, x => x.idx, StringComparer.OrdinalIgnoreCase);
 
     public sealed record PairedFamily(string NameFmg, (string Fmg, string TabKey)[] Tabs);
 
@@ -128,17 +130,18 @@ public static class TextMetadata
         }),
     };
 
-    private static readonly Dictionary<string, string> FamilyLookup =
+    private static readonly FrozenDictionary<string, string> FamilyLookup =
         PairedFamilies
             .SelectMany(kv => kv.Value.Tabs.Select(t => (t.Fmg, Family: kv.Key)))
-            .ToDictionary(x => x.Fmg, x => x.Family, StringComparer.OrdinalIgnoreCase);
+            .ToFrozenDictionary(x => x.Fmg, x => x.Family, StringComparer.OrdinalIgnoreCase);
 
-    private static readonly Regex TagRegex = new(@"<\?[^?>]*\?>|<[^<>]+>", RegexOptions.Compiled);
-    private static readonly Regex MultiSpaceRegex = new(@"\s+", RegexOptions.Compiled);
-    private static readonly HashSet<string> PlaceholderExact = new(StringComparer.OrdinalIgnoreCase)
+    [GeneratedRegex(@"<\?[^?>]*\?>|<[^<>]+>")]
+    private static partial Regex TagRegex();
+
+    private static readonly FrozenSet<string> PlaceholderExact = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "[error]", "error", "dummy", "(dummytext)", "<?null?>", "%null%",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     public static (string BaseName, string DlcSuffix) SplitDlcSuffix(string fmgName)
     {
@@ -201,16 +204,51 @@ public static class TextMetadata
     {
         if (string.IsNullOrEmpty(text))
             return "";
-        string s = text.Replace('\u00A0', ' ').Replace("\r\n", " ").Replace("\n", " ");
-        s = s.ToLowerInvariant().Replace('ё', 'е');
-        return MultiSpaceRegex.Replace(s, " ").Trim();
+
+        char[]? rented = null;
+        Span<char> buf = text.Length <= 512
+            ? stackalloc char[text.Length]
+            : (rented = ArrayPool<char>.Shared.Rent(text.Length)).AsSpan(0, text.Length);
+
+        try
+        {
+            int len = 0;
+            bool prevSpace = false;
+            foreach (char ch in text)
+            {
+                if (char.IsWhiteSpace(ch))
+                {
+                    if (len > 0 && !prevSpace)
+                    {
+                        buf[len++] = ' ';
+                        prevSpace = true;
+                    }
+                }
+                else
+                {
+                    char lower = char.ToLowerInvariant(ch);
+                    if (lower == 'ё')
+                        lower = 'е';
+                    buf[len++] = lower;
+                    prevSpace = false;
+                }
+            }
+            if (len > 0 && buf[len - 1] == ' ')
+                len--;
+            return len == 0 ? "" : new string(buf[..len]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     public static List<string> ExtractTags(string? text)
     {
         if (string.IsNullOrEmpty(text))
             return new List<string>();
-        return TagRegex.Matches(text).Select(m => m.Value).ToList();
+        return TagRegex().Matches(text).Select(m => m.Value).ToList();
     }
 
     public static bool IsPlaceholderText(string? text, int? tid = null)

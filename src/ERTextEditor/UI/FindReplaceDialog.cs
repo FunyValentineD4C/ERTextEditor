@@ -33,6 +33,7 @@ public sealed class FindReplaceDialog : Form
     private readonly Button _replaceBtn = new();
 
     private List<FindReplaceChange> _pendingChanges = new();
+    private bool _previewDirty = true;
 
     public List<FindReplaceChange> AppliedChanges { get; private set; } = new();
 
@@ -48,7 +49,7 @@ public sealed class FindReplaceDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         if (!string.IsNullOrWhiteSpace(initialQuery))
@@ -130,6 +131,18 @@ public sealed class FindReplaceDialog : Form
         opts.Controls.Add(_filteredOnlyChk);
         opts.Controls.Add(_skipCrashChk);
 
+        void MarkPreviewDirty()
+        {
+            _previewDirty = true;
+            _pendingChanges.Clear();
+        }
+        _findBox.TextChanged += (_, _) => MarkPreviewDirty();
+        _replaceBox.TextChanged += (_, _) => MarkPreviewDirty();
+        _matchCaseChk.CheckedChanged += (_, _) => MarkPreviewDirty();
+        _regexChk.CheckedChanged += (_, _) => MarkPreviewDirty();
+        _filteredOnlyChk.CheckedChanged += (_, _) => MarkPreviewDirty();
+        _skipCrashChk.CheckedChanged += (_, _) => MarkPreviewDirty();
+
         _summaryLbl.AutoSize = true;
         _summaryLbl.UseMnemonic = false;
         _summaryLbl.ForeColor = DarkTheme.FgMuted;
@@ -168,8 +181,11 @@ public sealed class FindReplaceDialog : Form
         DarkTheme.StyleButton(_replaceBtn, accent: true);
         _replaceBtn.Click += (_, _) =>
         {
-            if (_pendingChanges.Count == 0 && !ComputePreview())
-                return;
+            if (_previewDirty || _pendingChanges.Count == 0)
+            {
+                if (!ComputePreview())
+                    return;
+            }
             if (_pendingChanges.Count == 0)
                 return;
             AppliedChanges = _pendingChanges;
@@ -212,9 +228,10 @@ public sealed class FindReplaceDialog : Form
         try
         {
             RegexOptions opts = matchCase ? RegexOptions.None : RegexOptions.IgnoreCase;
+            TimeSpan timeout = TimeSpan.FromSeconds(2);
             rx = useRegex
-                ? new Regex(find, opts)
-                : new Regex(Regex.Escape(find), opts);
+                ? new Regex(find, opts, timeout)
+                : new Regex(Regex.Escape(find), opts, timeout);
         }
         catch (Exception ex)
         {
@@ -227,31 +244,41 @@ public sealed class FindReplaceDialog : Form
         var changes = new List<FindReplaceChange>();
         int skippedCrash = 0;
 
-        foreach (var c in _candidates)
+        try
         {
-            if (filteredOnly && !c.InFilteredScope)
-                continue;
-            if (!rx.IsMatch(c.CurrentText))
-                continue;
-
-            string next = rx.Replace(c.CurrentText, literalRepl);
-            if (next == c.CurrentText)
-                continue;
-
-            if (skipCrash)
+            foreach (var c in _candidates)
             {
-                bool isSeamless = c.Archive == SeamlessCoopLocale.ArchiveKey;
-                if (TextValidator.Validate(c.OrigText, next, _uiLang, isSeamless).HasCrashRisk)
-                {
-                    skippedCrash++;
+                if (filteredOnly && !c.InFilteredScope)
                     continue;
-                }
-            }
+                if (!rx.IsMatch(c.CurrentText))
+                    continue;
 
-            changes.Add(new FindReplaceChange(c.Archive, c.FmgName, c.IdKey, c.CurrentText, next));
+                string next = rx.Replace(c.CurrentText, literalRepl);
+                if (next == c.CurrentText)
+                    continue;
+
+                if (skipCrash)
+                {
+                    bool isSeamless = c.Archive == SeamlessCoopLocale.ArchiveKey;
+                    if (TextValidator.Validate(c.OrigText, next, _uiLang, isSeamless).HasCrashRisk)
+                    {
+                        skippedCrash++;
+                        continue;
+                    }
+                }
+
+                changes.Add(new FindReplaceChange(c.Archive, c.FmgName, c.IdKey, c.CurrentText, next));
+            }
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            _summaryLbl.ForeColor = DarkTheme.FgError;
+            _summaryLbl.Text = ex.Message;
+            return false;
         }
 
         _pendingChanges = changes;
+        _previewDirty = false;
         _previewList.BeginUpdate();
         _previewList.Items.Clear();
         foreach (var ch in changes.Take(500))

@@ -1,37 +1,46 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace ERTextEditor.UI;
 
 public static class DarkTheme
 {
-    // Ocean Solitude × Chromatic Prism Dark Token System (all body text >= 4.5:1 WCAG AA)
-    public static readonly Color BgMain = Color.FromArgb(7, 17, 31);           // #07111F Deep Prussian abyssal shell
-    public static readonly Color BgStatus = Color.FromArgb(6, 14, 26);         // #060E1A Footer bar
-    public static readonly Color BgPanel = Color.FromArgb(13, 27, 46);         // #0D1B2E Elevated card surface
-    public static readonly Color BgPanelAlt = Color.FromArgb(16, 34, 58);      // #10223A Secondary header/banner surface
-    public static readonly Color BgInput = Color.FromArgb(9, 20, 36);          // #091424 Inset input recess
-    public static readonly Color BgRowAlt = Color.FromArgb(11, 23, 40);        // #0B1728 Subtle zebra row / table header
-    public static readonly Color BgRowSelected = Color.FromArgb(26, 53, 84);   // #1A3554 Selected row Prussian glow
-    public static readonly Color BgButton = Color.FromArgb(19, 38, 64);        // #132640 Secondary button
-    public static readonly Color BgButtonHover = Color.FromArgb(27, 53, 88);   // #1B3558
-    public static readonly Color BgButtonPress = Color.FromArgb(14, 30, 51);   // #0E1E33
-    public static readonly Color BgAccent = Color.FromArgb(36, 74, 115);       // #244A73 Primary CTA Prussian Blue
-    public static readonly Color BgAccentHover = Color.FromArgb(46, 93, 144);  // #2E5D90
-    public static readonly Color BgAccentPress = Color.FromArgb(27, 57, 90);   // #1B395A
+    public static readonly Font FontUi = new("Segoe UI", 9.5f);
+    public static readonly Font FontUiSmall = new("Segoe UI", 8.75f);
+    public static readonly Font FontUiSemibold = new("Segoe UI Semibold", 9.5f);
+    public static readonly Font FontHeader = new("Segoe UI Semibold", 10.5f);
+    public static readonly Font FontBrand = new("Segoe UI Semibold", 11f);
+    public static readonly Font FontList = new("Segoe UI", 9.25f);
+    public static readonly Font FontMono = new("Consolas", 8.75f);
+    public static readonly Font FontMonoDialog = new("Consolas", 9.5f);
+    public static readonly Font FontColHeader = new("Segoe UI Semibold", 8.5f);
 
-    public static readonly Color FgText = Color.FromArgb(234, 243, 245);       // #EAF3F5 Ocean Solitude Ice Mist
-    public static readonly Color FgMuted = Color.FromArgb(138, 165, 184);      // #8AA5B8 High-legibility slate cyan
-    public static readonly Color FgAccent = Color.FromArgb(120, 176, 190);     // #78B0BE Ocean Solitude Glacial Cyan
-    public static readonly Color FgWarn = Color.FromArgb(240, 198, 116);       // #F0C674 Warm refraction gold
-    public static readonly Color FgConflict = Color.FromArgb(240, 168, 104);   // #F0A868 Prismatic amber
-    public static readonly Color FgError = Color.FromArgb(244, 135, 135);      // #F48787 Luminous coral
-    public static readonly Color FgDeleted = Color.FromArgb(200, 138, 148);    // #C88A94 Soft rose
-    public static readonly Color FgEdited = Color.FromArgb(126, 231, 184);     // #7EE7B8 Seafoam mint
+    // Classic Dark Charcoal Token System
+    public static readonly Color BgMain = Color.FromArgb(24, 26, 32);           // #181A20 Main charcoal shell
+    public static readonly Color BgStatus = Color.FromArgb(18, 20, 25);         // #121419 Footer bar
+    public static readonly Color BgPanel = Color.FromArgb(32, 35, 43);          // #20232B Card / panel surface
+    public static readonly Color BgPanelAlt = Color.FromArgb(38, 42, 52);       // #262A34 Secondary banner surface
+    public static readonly Color BgInput = Color.FromArgb(20, 22, 27);          // #14161B Inset input / list recess
+    public static readonly Color BgRowAlt = Color.FromArgb(24, 26, 32);         // #181A20 Subtle zebra row / table header
+    public static readonly Color BgRowSelected = Color.FromArgb(46, 50, 60);    // #2E323C Selected row neutral slate gray
+    public static readonly Color BgButton = Color.FromArgb(44, 49, 60);         // #2C313C Secondary button
+    public static readonly Color BgButtonHover = Color.FromArgb(56, 62, 76);    // #383E4C
+    public static readonly Color BgButtonPress = Color.FromArgb(34, 38, 47);    // #22262F
+    public static readonly Color BgAccent = Color.FromArgb(45, 95, 158);        // #2D5F9E Primary CTA classic blue
+    public static readonly Color BgAccentHover = Color.FromArgb(57, 114, 186);  // #3972BA
+    public static readonly Color BgAccentPress = Color.FromArgb(36, 78, 130);   // #244E82
 
-    public static readonly Color Border = Color.FromArgb(30, 58, 90);          // #1E3A5A Subtle Prussian border
-    public static readonly Color BorderGlow = Color.FromArgb(47, 92, 135);     // #2F5C87 Card top sheen / active rim
-    public static readonly Color PrismWarm = Color.FromArgb(232, 168, 124);    // #E8A87C Prismatic fringe
-    public static readonly Color PrismViolet = Color.FromArgb(125, 99, 184);   // #7D63B8 Chromatic violet fringe
+    public static readonly Color FgText = Color.FromArgb(230, 233, 239);        // #E6E9EF Crisp light gray
+    public static readonly Color FgMuted = Color.FromArgb(154, 163, 178);       // #9AA3B2 Muted slate
+    public static readonly Color FgAccent = Color.FromArgb(110, 181, 255);      // #6EB5FF Classic sky blue accent
+    public static readonly Color FgWarn = Color.FromArgb(245, 196, 81);         // #F5C451 Warning gold
+    public static readonly Color FgConflict = Color.FromArgb(255, 179, 92);     // #FFB35C Conflict amber
+    public static readonly Color FgError = Color.FromArgb(255, 118, 118);       // #FF7676 Crash-risk coral
+    public static readonly Color FgDeleted = Color.FromArgb(196, 128, 128);     // #C48080 Soft rose
+    public static readonly Color FgEdited = Color.FromArgb(126, 231, 135);      // #7EE787 Edited mint
+
+    public static readonly Color Border = Color.FromArgb(52, 58, 72);           // #343A48 Subtle neutral border
+    public static readonly Color BorderGlow = Color.FromArgb(72, 130, 204);     // #4882CC Active rim / focus blue
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int attrValue, int attrSize);
@@ -45,11 +54,14 @@ public static class DarkTheme
     [DllImport("uxtheme.dll", EntryPoint = "#136", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern void FlushMenuThemes();
 
-    [DllImport("user32.dll")]
-    private static extern nint SendMessage(nint hWnd, int msg, nint wParam, nint lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
 
-    [DllImport("user32.dll")]
-    private static extern bool ShowScrollBar(nint hWnd, int wBar, bool bShow);
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ShowScrollBar(nint hWnd, int wBar, [MarshalAs(UnmanagedType.Bool)] bool bShow);
+
+    private static readonly ConditionalWeakTable<ListView, DarkHeaderWindow> HeaderWindows = new();
 
     public static void EnableProcessDarkMode()
     {
@@ -90,7 +102,10 @@ public static class DarkTheme
                     if (hdr != 0)
                     {
                         _ = SetWindowTheme(hdr, "DarkMode_Explorer", null);
-                        _ = new DarkHeaderWindow(lv, hdr);
+                        if (HeaderWindows.TryGetValue(lv, out var prevHdr))
+                            prevHdr.Detach();
+                        var win = new DarkHeaderWindow(lv, hdr);
+                        HeaderWindows.AddOrUpdate(lv, win);
                     }
                 }
             }
@@ -106,8 +121,18 @@ public static class DarkTheme
 
     public static void EnableDarkTitleBar(Form form)
     {
+        if (form.IsHandleCreated)
+            ApplyDarkTitleBar(form);
+        form.HandleCreated += (_, _) => ApplyDarkTitleBar(form);
+    }
+
+    private static void ApplyDarkTitleBar(Form form)
+    {
         try
         {
+            if (!form.IsHandleCreated || form.IsDisposed)
+                return;
+
             int useDark = 1;
             _ = DwmSetWindowAttribute(form.Handle, 20, ref useDark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
 
@@ -129,11 +154,11 @@ public static class DarkTheme
     {
         btn.FlatStyle = FlatStyle.Flat;
         btn.FlatAppearance.BorderSize = 1;
-        btn.FlatAppearance.BorderColor = accent ? FgAccent : Border;
+        btn.FlatAppearance.BorderColor = accent ? BorderGlow : Border;
         btn.FlatAppearance.MouseOverBackColor = accent ? BgAccentHover : BgButtonHover;
         btn.FlatAppearance.MouseDownBackColor = accent ? BgAccentPress : BgButtonPress;
         btn.BackColor = accent ? BgAccent : BgButton;
-        btn.ForeColor = FgText;
+        btn.ForeColor = accent ? Color.White : FgText;
         btn.Cursor = Cursors.Hand;
     }
 
@@ -160,7 +185,7 @@ public static class DarkTheme
     }
 
     /// <summary>
-    /// Renders dark Ocean Solitude column headers on standard (non-virtual or non-custom-row) ListViews
+    /// Renders dark charcoal column headers on standard (non-virtual or non-custom-row) ListViews
     /// so modal dialogs match the main shell without white Windows column headers.
     /// </summary>
     public static void EnableDarkListViewHeader(ListView lv)
@@ -182,7 +207,7 @@ public static class DarkTheme
 
         using var bottomPen = new Pen(Border);
         e.Graphics.DrawLine(bottomPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-        using var sepPen = new Pen(Color.FromArgb(24, 46, 72));
+        using var sepPen = new Pen(Color.FromArgb(44, 49, 62));
         e.Graphics.DrawLine(sepPen, e.Bounds.Right - 1, e.Bounds.Top + 5, e.Bounds.Right - 1, e.Bounds.Bottom - 6);
 
         var textRect = Rectangle.Inflate(e.Bounds, -8, 0);
@@ -194,8 +219,7 @@ public static class DarkTheme
         else
             flags |= TextFormatFlags.Left;
 
-        using var hdrFont = new Font("Segoe UI Semibold", 8.5f);
-        TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", hdrFont, textRect, FgAccent, flags);
+        TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", FontColHeader, textRect, FgMuted, flags);
     }
 
     private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
@@ -206,7 +230,6 @@ public static class DarkTheme
         {
             if (e.ToolStrip is MenuStrip)
             {
-                // Let AtmosphericHeaderPanel gradient show through the top MenuStrip cleanly
                 return;
             }
             base.OnRenderToolStripBackground(e);
@@ -220,7 +243,7 @@ public static class DarkTheme
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = FgAccent;
+            e.ArrowColor = FgMuted;
             base.OnRenderArrow(e);
         }
 
@@ -241,7 +264,7 @@ public static class DarkTheme
         public override Color MenuItemSelectedGradientEnd => BgAccent;
         public override Color MenuItemPressedGradientBegin => BgPanelAlt;
         public override Color MenuItemPressedGradientEnd => BgPanelAlt;
-        public override Color MenuItemBorder => FgAccent;
+        public override Color MenuItemBorder => BorderGlow;
         public override Color MenuBorder => Border;
         public override Color ToolStripDropDownBackground => BgPanel;
         public override Color ImageMarginGradientBegin => BgPanel;
@@ -258,8 +281,10 @@ public static class DarkTheme
     {
         private const int WM_PAINT = 0x000F;
         private const int WM_ERASEBKGND = 0x0014;
+        private const int WM_NCDESTROY = 0x0082;
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
 
         [StructLayout(LayoutKind.Sequential)]
@@ -272,20 +297,32 @@ public static class DarkTheme
         }
 
         private readonly ListView _lv;
+        private readonly EventHandler _destroyedHandler;
 
         public DarkHeaderWindow(ListView lv, nint hdrHandle)
         {
             _lv = lv;
+            _destroyedHandler = (_, _) => Detach();
+            lv.HandleDestroyed += _destroyedHandler;
             AssignHandle(hdrHandle);
-            lv.HandleDestroyed += (_, _) =>
-            {
-                if (Handle != 0)
-                    ReleaseHandle();
-            };
+        }
+
+        public void Detach()
+        {
+            _lv.HandleDestroyed -= _destroyedHandler;
+            if (Handle != 0)
+                ReleaseHandle();
         }
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_NCDESTROY)
+            {
+                base.WndProc(ref m);
+                Detach();
+                return;
+            }
+
             if (m.Msg == WM_ERASEBKGND && m.WParam != 0)
             {
                 if (GetClientRect(Handle, out RECT rc))

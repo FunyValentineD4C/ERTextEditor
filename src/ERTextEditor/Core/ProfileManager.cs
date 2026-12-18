@@ -293,7 +293,7 @@ public static class ProfileManager
         if (!Directory.Exists(dir))
             return (0, 0);
 
-        string safeLang = string.IsNullOrWhiteSpace(currentLang) ? "engus" : currentLang.Trim().ToLowerInvariant();
+        string safeLang = ModProject.SanitizeLangCode(currentLang);
         string curFileName = $"overrides_{safeLang}.json";
         int langEdits = 0;
         int totalEdits = 0;
@@ -325,20 +325,66 @@ public static class ProfileManager
 
     private static ProfilesManifest LoadManifestRaw(string manifestPath)
     {
-        try
+        string? json = null;
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            var doc = JsonSerializer.Deserialize<ProfilesManifest>(File.ReadAllText(manifestPath), JsonOptions);
-            if (doc is not null)
+            try
             {
-                doc.Profiles ??= new List<ProfileInfo>();
-                return doc;
+                json = File.ReadAllText(manifestPath);
+                break;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(100);
             }
         }
-        catch
+
+        if (json is not null)
         {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<ProfilesManifest>(json, JsonOptions);
+                if (doc is not null)
+                {
+                    doc.Profiles ??= new List<ProfileInfo>();
+                    return doc;
+                }
+            }
+            catch (JsonException ex)
+            {
+                DiagnosticLogger.Error("Profile", $"Corrupt profiles.json at '{manifestPath}'; preserving backup and scanning folders.", ex);
+                ModProject.TryBackupCorruptFile(manifestPath);
+            }
         }
-        return new ProfilesManifest();
+
+        var recovered = new ProfilesManifest();
+        string? profilesRoot = Path.GetDirectoryName(manifestPath);
+        if (!string.IsNullOrWhiteSpace(profilesRoot) && Directory.Exists(profilesRoot))
+        {
+            foreach (string subDir in Directory.GetDirectories(profilesRoot).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                string folder = Path.GetFileName(subDir);
+                if (string.IsNullOrWhiteSpace(folder)) continue;
+                string id = SanitizeId(folder);
+                if (recovered.Profiles.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                recovered.Profiles.Add(new ProfileInfo
+                {
+                    Id = id,
+                    Name = string.Equals(id, DefaultProfileId, StringComparison.OrdinalIgnoreCase) ? DefaultProfileName : folder,
+                    CreatedUtc = DateTime.UtcNow.ToString("O"),
+                });
+            }
+        }
+        return recovered;
     }
+
+    private static readonly HashSet<string> WindowsReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "con", "prn", "aux", "nul",
+        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    };
 
     private static string SanitizeId(string? id)
     {
@@ -349,7 +395,10 @@ public static class ProfileManager
             if (char.IsAsciiLetterOrDigit(ch) || ch == '_' || ch == '-')
                 sb.Append(char.ToLowerInvariant(ch));
         }
-        return sb.Length > 0 ? sb.ToString() : DefaultProfileId;
+        string clean = sb.Length > 0 ? sb.ToString() : DefaultProfileId;
+        if (WindowsReservedNames.Contains(clean))
+            clean += "_p";
+        return clean;
     }
 
     private static string BuildSlug(string name)
@@ -374,16 +423,15 @@ public static class ProfileManager
             slug = "profile";
         if (slug.Length > 28)
             slug = slug[..28].Trim('_');
-        return slug.Length > 0 ? slug : "profile";
+        if (slug.Length == 0)
+            slug = "profile";
+        if (WindowsReservedNames.Contains(slug))
+            slug += "_p";
+        return slug;
     }
 
     private static void WriteAtomicText(string targetPath, string text)
     {
-        string? dir = Path.GetDirectoryName(targetPath);
-        if (!string.IsNullOrWhiteSpace(dir))
-            Directory.CreateDirectory(dir);
-        string tmp = targetPath + ".tmp";
-        File.WriteAllText(tmp, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tmp, targetPath, overwrite: true);
+        ModProject.WriteAtomicText(targetPath, text);
     }
 }

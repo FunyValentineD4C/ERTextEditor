@@ -13,22 +13,27 @@ public sealed class MainForm : Form
         public required int Tid { get; init; }
         public required string IdKey { get; init; }
         public required string OrigText { get; init; }
-        public required string LinkedName { get; init; }
+        public string LinkedName { get; set; } = "";
         public required bool IsInfusionDuplicate { get; init; }
         public required bool IsPlaceholder { get; init; }
         public string SourceLabel { get; init; } = "Vanilla";
         public MergeConflict? Conflict { get; init; }
         public bool IsCustomEntry { get; init; }
         public int InfusionCopyCount { get; set; }
-        public string BaseSearchBlob { get; init; } = "";
+        public string SpeakerKey { get; set; } = "";
+        public int SpeakerNpcNameId { get; set; }
+        public string BaseSearchBlob { get; set; } = "";
         public string SearchBlob { get; set; } = "";
         public (string Archive, string FmgName, string IdKey) Key => (Archive, FmgName, IdKey);
     }
+
+    private sealed record SpeakerOption(string SpeakerKey, string DisplayName, int Count, bool IsGenericGroup);
 
     private readonly AppConfig _cfg;
     private string _activeProfileId;
     private OverridesDocument _overrides;
     private Bhd5Reader? _bhd5;
+    private string? _bhd5GameDir;
     private OodleNative? _oodle;
     private LoadedSeamlessLocale? _seamlessLocale;
     private RegulationIndex? _regulation;
@@ -43,16 +48,21 @@ public sealed class MainForm : Form
     private Dictionary<(string Archive, string FmgName, string OrigText), List<string>> _sameTextGroups = new();
     private List<EntryRecord> _filteredEntries = new();
     private List<string> _presentFmgs = new();
+    private List<SpeakerOption> _speakers = new();
+    private Dictionary<string, int> _speakerTalkCounts = new(StringComparer.Ordinal);
+    private string? _activeSpeakerKey;
 
     private (string Archive, string FmgName, string IdKey)? _selectedKey;
     private List<string> _currentSiblings = new();
     private bool _dirtyEditor;
     private bool _suppressDirty;
     private bool _suppressComboEvents;
+    private bool _suppressListSelection;
     private bool _isLoading;
     private bool _isUpdating;
     private bool _startupUpdateChecked;
     private bool _hasUnbuiltChanges;
+    private int _refLangRequestVersion;
 
     // Menu Strip
     private readonly MenuStrip _menuStrip = new();
@@ -99,6 +109,8 @@ public sealed class MainForm : Form
     private readonly PillToggleChip _onlyConflictsChk = new();
     private readonly PillToggleChip _hideInfusionsChk = new();
     private readonly PillToggleChip _hidePlaceholdersChk = new();
+    private readonly OceanComboBox _npcSpeakerCombo = new();
+    private readonly PillButton _clearSpeakerBtn = new();
     private readonly PillButton _buildBtn = new();
 
     private readonly ListView _listView = new();
@@ -126,9 +138,6 @@ public sealed class MainForm : Form
     private readonly Label _statusLbl = new();
     private readonly System.Windows.Forms.Timer _searchTimer = new();
     private readonly ToolTip _toolTip = new();
-    private readonly Font _monoFont = new("Consolas", 8.75f);
-    private readonly Font _listFont = new("Segoe UI", 9.25f);
-    private readonly Font _semiboldFont = new("Segoe UI Semibold", 9.5f);
 
     public MainForm()
     {
@@ -142,7 +151,7 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = DarkTheme.BgMain;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         KeyPreview = true;
         DarkTheme.EnableDarkTitleBar(this);
 
@@ -160,6 +169,8 @@ public sealed class MainForm : Form
         Shown += async (_, _) =>
         {
             await ReloadArchivesAsync();
+            if (IsDisposed || !IsHandleCreated)
+                return;
             if (_cfg.CheckUpdatesOnStartup && !_startupUpdateChecked)
             {
                 _startupUpdateChecked = true;
@@ -175,12 +186,12 @@ public sealed class MainForm : Form
     {
         BuildMenuStrip();
 
-        // Atmospheric Ocean Solitude Header (Brand + Menu Left | Profile + Game Lang + Primary Build CTA Right)
+        // Top Header Bar (Brand + Menu Left | Profile + Game Lang + Primary Build CTA Right)
         var headerBar = new AtmosphericHeaderPanel
         {
             Dock = DockStyle.Top,
-            Height = 56,
-            Padding = new Padding(10, 0, 10, 2),
+            Height = 52,
+            Padding = new Padding(10, 0, 10, 1),
         };
 
         var headerLeft = new FlowLayoutPanel
@@ -190,17 +201,8 @@ public sealed class MainForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 12, 0, 0),
+            Padding = new Padding(0, 10, 0, 0),
         };
-
-        var emblem = new Panel
-        {
-            Width = 22,
-            Height = 22,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0, 4, 6, 0),
-        };
-        emblem.Paint += (_, e) => OceanDraw.DrawStarlightEmblem(e.Graphics, emblem.ClientRectangle);
 
         var brandLbl = new Label
         {
@@ -208,8 +210,8 @@ public sealed class MainForm : Form
             AutoSize = true,
             BackColor = Color.Transparent,
             ForeColor = DarkTheme.FgText,
-            Font = new Font("Segoe UI Semibold", 11.5f),
-            Margin = new Padding(0, 4, 8, 0),
+            Font = DarkTheme.FontBrand,
+            Margin = new Padding(2, 4, 8, 0),
         };
 
         var navDivider = new Panel
@@ -224,7 +226,6 @@ public sealed class MainForm : Form
         _menuStrip.AutoSize = true;
         _menuStrip.Margin = new Padding(0, 2, 0, 0);
 
-        headerLeft.Controls.Add(emblem);
         headerLeft.Controls.Add(brandLbl);
         headerLeft.Controls.Add(navDivider);
         headerLeft.Controls.Add(_menuStrip);
@@ -236,13 +237,13 @@ public sealed class MainForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 11, 0, 0),
+            Padding = new Padding(0, 9, 0, 0),
         };
 
         _profileLbl.AutoSize = true;
         _profileLbl.BackColor = Color.Transparent;
         _profileLbl.ForeColor = DarkTheme.FgMuted;
-        _profileLbl.Font = new Font("Segoe UI", 8.75f);
+        _profileLbl.Font = DarkTheme.FontUiSmall;
         _profileLbl.Margin = new Padding(0, 7, 4, 0);
 
         _profileCombo.Width = 108;
@@ -258,15 +259,15 @@ public sealed class MainForm : Form
         _newProfileBtn.Text = "+";
         _newProfileBtn.Variant = PillVariant.Secondary;
         _newProfileBtn.Size = new Size(28, 28);
-        _newProfileBtn.CornerRadius = 7;
-        _newProfileBtn.Font = new Font("Segoe UI Semibold", 10.5f);
+        _newProfileBtn.CornerRadius = 4;
+        _newProfileBtn.Font = DarkTheme.FontHeader;
         _newProfileBtn.Margin = new Padding(0, 1, 8, 0);
         _newProfileBtn.Click += (_, _) => QuickCreateProfile();
 
         _langLbl.AutoSize = true;
         _langLbl.BackColor = Color.Transparent;
         _langLbl.ForeColor = DarkTheme.FgMuted;
-        _langLbl.Font = new Font("Segoe UI", 8.75f);
+        _langLbl.Font = DarkTheme.FontUiSmall;
         _langLbl.Margin = new Padding(0, 7, 4, 0);
 
         _gameLangCombo.Width = 198;
@@ -277,11 +278,11 @@ public sealed class MainForm : Form
         _gameLangCombo.SelectedIndexChanged += OnGameLangChanged;
 
         _buildBtn.Variant = PillVariant.Primary;
-        _buildBtn.CornerRadius = 8;
+        _buildBtn.CornerRadius = 4;
         _buildBtn.AutoSize = true;
         _buildBtn.MinimumSize = new Size(112, 30);
         _buildBtn.Padding = new Padding(10, 3, 10, 3);
-        _buildBtn.Font = _semiboldFont;
+        _buildBtn.Font = DarkTheme.FontUiSemibold;
         _buildBtn.Margin = new Padding(0, 0, 0, 0);
         _buildBtn.Click += (_, _) => BuildMod();
 
@@ -368,8 +369,8 @@ public sealed class MainForm : Form
         _clearSearchBtn.Variant = PillVariant.Ghost;
         _clearSearchBtn.Dock = DockStyle.Right;
         _clearSearchBtn.Width = 24;
-        _clearSearchBtn.CornerRadius = 5;
-        _clearSearchBtn.Font = new Font("Segoe UI", 10.5f);
+        _clearSearchBtn.CornerRadius = 3;
+        _clearSearchBtn.Font = DarkTheme.FontHeader;
         _clearSearchBtn.Click += (_, _) => { _searchBox.Text = ""; _searchBox.Focus(); };
         _searchHost.Controls.Add(_clearSearchBtn);
         _searchHost.HostTextBox(_searchBox, new Padding(10, 6, 4, 5));
@@ -388,7 +389,16 @@ public sealed class MainForm : Form
         _categoryCombo.Dock = DockStyle.Fill;
         _categoryCombo.DropDownWidth = 280;
         _categoryCombo.Margin = new Padding(0, 3, 2, 0);
-        _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
+        _categoryCombo.SelectedIndexChanged += (_, _) =>
+        {
+            if (_suppressComboEvents)
+                return;
+            string? targetFmg = GetSelectedCategoryFmg();
+            if (_activeSpeakerKey is not null && targetFmg is not null && !NpcDialogueMapper.IsTalkMsgFmg(targetFmg))
+                ClearActiveSpeakerSelection(applyFilter: false);
+            UpdateNpcSpeakerFilterVisibility();
+            ApplyFilter();
+        };
 
         searchRow.Controls.Add(_searchLbl, 0, 0);
         searchRow.Controls.Add(_searchHost, 1, 0);
@@ -420,13 +430,42 @@ public sealed class MainForm : Form
 
         _hidePlaceholdersChk.ActiveAccent = DarkTheme.FgAccent;
         _hidePlaceholdersChk.Checked = true;
-        _hidePlaceholdersChk.Margin = new Padding(0, 0, 0, 4);
+        _hidePlaceholdersChk.Margin = new Padding(0, 0, 8, 4);
         _hidePlaceholdersChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _npcSpeakerCombo.Width = 220;
+        _npcSpeakerCombo.DropDownWidth = 320;
+        _npcSpeakerCombo.Margin = new Padding(0, 0, 6, 4);
+        _npcSpeakerCombo.Visible = false;
+        _npcSpeakerCombo.SelectedIndexChanged += (_, _) =>
+        {
+            if (_suppressComboEvents)
+                return;
+            int idx = _npcSpeakerCombo.SelectedIndex;
+            _activeSpeakerKey = idx > 0 && idx - 1 < _speakers.Count
+                ? _speakers[idx - 1].SpeakerKey
+                : null;
+            UpdateNpcSpeakerFilterVisibility();
+            ApplyFilter();
+            if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var curRec))
+                RefreshRelatedTabs(curRec);
+        };
+
+        _clearSpeakerBtn.Variant = PillVariant.Secondary;
+        _clearSpeakerBtn.AutoSize = true;
+        _clearSpeakerBtn.MinimumSize = new Size(0, 26);
+        _clearSpeakerBtn.Padding = new Padding(8, 2, 8, 2);
+        _clearSpeakerBtn.CornerRadius = 4;
+        _clearSpeakerBtn.Margin = new Padding(0, 0, 8, 4);
+        _clearSpeakerBtn.Visible = false;
+        _clearSpeakerBtn.Click += (_, _) => ClearActiveSpeakerSelection(applyFilter: true);
 
         chipFlow.Controls.Add(_onlyEditedChk);
         chipFlow.Controls.Add(_onlyConflictsChk);
         chipFlow.Controls.Add(_hideInfusionsChk);
         chipFlow.Controls.Add(_hidePlaceholdersChk);
+        chipFlow.Controls.Add(_npcSpeakerCombo);
+        chipFlow.Controls.Add(_clearSpeakerBtn);
 
         var listFrame = new Panel
         {
@@ -443,7 +482,7 @@ public sealed class MainForm : Form
         _listView.OwnerDraw = true;
         _listView.BackColor = DarkTheme.BgInput;
         _listView.ForeColor = DarkTheme.FgText;
-        _listView.Font = _listFont;
+        _listView.Font = DarkTheme.FontList;
         _listView.BorderStyle = BorderStyle.None;
         DarkTheme.EnableDarkScrollBars(_listView);
         EnableDoubleBuffering(_listView);
@@ -512,7 +551,7 @@ public sealed class MainForm : Form
         _headerLbl.UseMnemonic = false;
         _headerLbl.BackColor = Color.Transparent;
         _headerLbl.ForeColor = DarkTheme.FgText;
-        _headerLbl.Font = new Font("Segoe UI Semibold", 10.5f);
+        _headerLbl.Font = DarkTheme.FontHeader;
         _headerLbl.MaximumSize = new Size(560, 0);
 
         _conflictBanner.Dock = DockStyle.Top;
@@ -566,15 +605,15 @@ public sealed class MainForm : Form
 
         _origLbl.AutoSize = true;
         _origLbl.BackColor = Color.Transparent;
-        _origLbl.ForeColor = DarkTheme.FgAccent;
-        _origLbl.Font = _semiboldFont;
+        _origLbl.ForeColor = DarkTheme.FgMuted;
+        _origLbl.Font = DarkTheme.FontUiSemibold;
         _origLbl.Margin = new Padding(0, 0, 0, 6);
 
         _refLbl.AutoSize = true;
         _refLbl.UseMnemonic = false;
         _refLbl.BackColor = Color.Transparent;
         _refLbl.ForeColor = DarkTheme.FgAccent;
-        _refLbl.Font = _semiboldFont;
+        _refLbl.Font = DarkTheme.FontUiSemibold;
         _refLbl.Margin = new Padding(5, 0, 0, 6);
         _refLbl.Visible = false;
 
@@ -596,7 +635,7 @@ public sealed class MainForm : Form
         _origHost.Dock = DockStyle.Fill;
         _origHost.Margin = new Padding(0, 0, 5, 0);
         _origHost.HostTextBox(_origBox);
-        _origBox.ForeColor = Color.FromArgb(204, 219, 226);
+        _origBox.ForeColor = Color.FromArgb(201, 209, 217);
 
         _refBox.Multiline = true;
         _refBox.ReadOnly = true;
@@ -605,7 +644,7 @@ public sealed class MainForm : Form
         _refHost.Margin = new Padding(5, 0, 0, 0);
         _refHost.Visible = false;
         _refHost.HostTextBox(_refBox);
-        _refBox.ForeColor = Color.FromArgb(176, 206, 224);
+        _refBox.ForeColor = Color.FromArgb(180, 206, 232);
 
         _origSplitPanel.Controls.Add(_origHost, 0, 0);
         _origSplitPanel.Controls.Add(_refHost, 1, 0);
@@ -643,14 +682,14 @@ public sealed class MainForm : Form
         _editLbl.AutoSize = true;
         _editLbl.Dock = DockStyle.Left;
         _editLbl.BackColor = Color.Transparent;
-        _editLbl.ForeColor = DarkTheme.FgAccent;
-        _editLbl.Font = _semiboldFont;
+        _editLbl.ForeColor = DarkTheme.FgText;
+        _editLbl.Font = DarkTheme.FontUiSemibold;
 
         _dirtyLbl.AutoSize = true;
         _dirtyLbl.Dock = DockStyle.Right;
         _dirtyLbl.BackColor = Color.Transparent;
         _dirtyLbl.ForeColor = DarkTheme.FgWarn;
-        _dirtyLbl.Font = new Font("Segoe UI Semibold", 8.75f);
+        _dirtyLbl.Font = DarkTheme.FontUiSmall;
         editHdrPanel.Controls.Add(_editLbl);
         editHdrPanel.Controls.Add(_dirtyLbl);
 
@@ -684,7 +723,7 @@ public sealed class MainForm : Form
         _saveBtn.AutoSize = true;
         _saveBtn.MinimumSize = new Size(0, 29);
         _saveBtn.Padding = new Padding(6, 2, 6, 2);
-        _saveBtn.Font = _semiboldFont;
+        _saveBtn.Font = DarkTheme.FontUiSemibold;
         _saveBtn.Margin = new Padding(0, 0, 5, 2);
         _saveBtn.Click += (_, _) => SaveCurrentEntry();
 
@@ -742,7 +781,7 @@ public sealed class MainForm : Form
         _statusLbl.Dock = DockStyle.Fill;
         _statusLbl.BackColor = Color.Transparent;
         _statusLbl.ForeColor = DarkTheme.FgMuted;
-        _statusLbl.Font = new Font("Segoe UI", 8.75f);
+        _statusLbl.Font = DarkTheme.FontUiSmall;
         statusBar.Controls.Add(_statusLbl);
 
         Controls.Add(split);
@@ -764,7 +803,7 @@ public sealed class MainForm : Form
         _miProfiles.Click += (_, _) => OpenProfilesDialog();
         _miSettings.Click += async (_, _) =>
         {
-            if (!ConfirmDiscardUnsaved()) return;
+            if (_isLoading || !ConfirmDiscardUnsaved()) return;
             using var dlg = new SettingsDialog(_cfg);
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
@@ -778,20 +817,26 @@ public sealed class MainForm : Form
             _miImport, _miExport, new ToolStripSeparator(), _miBuild, _miOpenOut, _miProfiles, _miSettings, new ToolStripSeparator(), _miExit,
         });
 
+        _miUndo.Click += (_, _) => UndoEdit();
+        _miRedo.Click += (_, _) => RedoEdit();
+        _miFindReplace.Click += (_, _) => OpenFindReplaceDialog();
+        _miReviewDiff.Click += (_, _) => OpenDiffReviewDialog();
+        _miAddEntry.Click += (_, _) => OpenAddEntryDialog();
+        _miDeleteEntry.Click += (_, _) => DeleteCurrentEntry();
         _editMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
             _miUndo, _miRedo, new ToolStripSeparator(),
             _miFindReplace, _miReviewDiff, new ToolStripSeparator(), _miAddEntry, _miDeleteEntry,
         });
 
-        _miRefOff.Click += async (_, _) => await SetReferenceLanguageAsync("");
+        _miRefOff.Click += async (_, _) => await RunUiAsync(() => SetReferenceLanguageAsync(""));
         _miRefLang.DropDownItems.Add(_miRefOff);
         _miRefLang.DropDownItems.Add(new ToolStripSeparator());
         foreach (var l in TextMetadata.Languages)
         {
             string code = l.Code;
             var item = new ToolStripMenuItem(l.DisplayName);
-            item.Click += async (_, _) => await SetReferenceLanguageAsync(code);
+            item.Click += async (_, _) => await RunUiAsync(() => SetReferenceLanguageAsync(code));
             _refLangItems.Add((code, item));
             _miRefLang.DropDownItems.Add(item);
         }
@@ -813,10 +858,10 @@ public sealed class MainForm : Form
             _miUiLang.DropDownItems.Add(item);
         }
 
-        _miImportMissing.Click += async (_, _) => await ImportMissingFromEnglishAsync();
+        _miImportMissing.Click += async (_, _) => await RunUiAsync(ImportMissingFromEnglishAsync);
         _miRegInspector.Click += (_, _) => OpenRegulationInspectorDialog();
         _miExportDiag.Click += (_, _) => ExportDiagnosticReport();
-        _miCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(silentIfUpToDate: false);
+        _miCheckUpdates.Click += async (_, _) => await RunUiAsync(() => CheckForUpdatesAsync(silentIfUpToDate: false));
         _toolsMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
             _miUiLang, _miRefLang, _miImportMissing, _miRegInspector, new ToolStripSeparator(), _miExportDiag, _miCheckUpdates,
@@ -858,17 +903,18 @@ public sealed class MainForm : Form
             OpenAddEntryDialog();
             return true;
         }
-        if (keyData == (Keys.Control | Keys.Z) && ActiveControl is not TextBox { ReadOnly: false })
+        Control? focused = GetFocusedLeafControl();
+        if (keyData == (Keys.Control | Keys.Z) && focused is not TextBox { ReadOnly: false })
         {
             UndoEdit();
             return true;
         }
-        if (keyData == (Keys.Control | Keys.Y) && ActiveControl is not TextBox { ReadOnly: false })
+        if (keyData == (Keys.Control | Keys.Y) && focused is not TextBox { ReadOnly: false })
         {
             RedoEdit();
             return true;
         }
-        if (keyData == (Keys.Control | Keys.A) && ActiveControl is TextBox tb)
+        if (keyData == (Keys.Control | Keys.A) && focused is TextBox tb)
         {
             tb.SelectAll();
             return true;
@@ -882,6 +928,49 @@ public sealed class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    private Control? GetFocusedLeafControl()
+    {
+        Control? c = ActiveControl;
+        while (c is IContainerControl cc && cc.ActiveControl is not null)
+            c = cc.ActiveControl;
+        return c;
+    }
+
+    private async Task RunUiAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Error("UI", "Unhandled async UI action exception", ex);
+            if (!IsDisposed && IsHandleCreated)
+            {
+                MessageBox.Show(
+                    this,
+                    ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
+                    UiStrings.T(UiLang, "LoadErrorTitle"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    private void SetBusyControlsEnabled(bool enabled)
+    {
+        _buildBtn.Enabled = enabled && !_isUpdating;
+        _gameLangCombo.Enabled = enabled;
+        _profileCombo.Enabled = enabled;
+        _newProfileBtn.Enabled = enabled;
+        _miBuild.Enabled = enabled && !_isUpdating;
+        _miSettings.Enabled = enabled && !_isUpdating;
+        _miProfiles.Enabled = enabled;
+        _miImport.Enabled = enabled;
+        _miImportMissing.Enabled = enabled;
+        _miRefLang.Enabled = enabled;
+    }
+
     private void ApplyUiLanguage()
     {
         _profileLbl.Text = UiStrings.T(UiLang, "ProfileLbl");
@@ -893,6 +982,7 @@ public sealed class MainForm : Form
         _catLbl.Text = UiStrings.T(UiLang, "Category");
         _hideInfusionsChk.Text = UiStrings.T(UiLang, "HideInfusions");
         _hidePlaceholdersChk.Text = UiStrings.T(UiLang, "HidePlaceholders");
+        _clearSpeakerBtn.Text = UiStrings.T(UiLang, "NpcClearFilter");
         UpdateBuildButtonText();
 
         _listView.Columns[0].Text = " ";
@@ -911,6 +1001,8 @@ public sealed class MainForm : Form
         ApplyReferenceLayout();
 
         RefreshCategoryCombo();
+        RefreshNpcSpeakerCombo();
+        UpdateNpcSpeakerFilterVisibility();
         UpdateEditedCounter();
 
         if (_selectedKey is null)
@@ -967,7 +1059,10 @@ public sealed class MainForm : Form
     {
         if (!_listView.IsHandleCreated || _listView.IsDisposed)
             return;
-        int visRows = Math.Max(1, (_listView.ClientSize.Height - 28) / 22);
+        int rowH = _filteredEntries.Count > 0
+            ? Math.Max(18, _listView.GetItemRect(0).Height)
+            : Math.Max(22, (int)Math.Ceiling(_listView.Font.Height * 1.45f));
+        int visRows = Math.Max(1, (_listView.ClientSize.Height - rowH - 6) / rowH);
         if (_filteredEntries.Count <= visRows)
             DarkTheme.SetScrollBarVisible(_listView, vertical: true, visible: false);
     }
@@ -992,6 +1087,11 @@ public sealed class MainForm : Form
     {
         if (_suppressComboEvents || _gameLangCombo.SelectedIndex < 0)
             return;
+        if (_isLoading)
+        {
+            SelectGameLangInCombo(_cfg.Language);
+            return;
+        }
         string newLang = TextMetadata.Languages[_gameLangCombo.SelectedIndex].Code;
         if (string.Equals(newLang, _cfg.Language, StringComparison.OrdinalIgnoreCase))
             return;
@@ -1006,7 +1106,7 @@ public sealed class MainForm : Form
         ModProject.SaveConfig(_cfg);
         DiagnosticLogger.Action("UI", $"Switched game text language to {newLang}");
         _overrides = ModProject.LoadOverrides(newLang, _activeProfileId);
-        await ReloadArchivesAsync();
+        await RunUiAsync(ReloadArchivesAsync);
     }
 
     private async Task ReloadArchivesAsync()
@@ -1014,16 +1114,48 @@ public sealed class MainForm : Form
         if (_isLoading)
             return;
         _isLoading = true;
-        _buildBtn.Enabled = false;
+        SetBusyControlsEnabled(false);
         _statusLbl.Text = UiStrings.T(UiLang, "Loading");
         var sw = Stopwatch.StartNew();
-        DiagnosticLogger.Info("Load", $"ReloadArchivesAsync started for lang={_cfg.Language}");
+
+        var cfgSnapshot = CloneAppConfig(_cfg);
+        var overridesSnapshot = CloneOverrides(_overrides);
+        Bhd5Reader? prevBhd5 = _bhd5;
+        string? prevBhd5Dir = _bhd5GameDir;
+        string? prevOodlePath = _oodle?.DllPath;
+
+        DiagnosticLogger.Info("Load", $"ReloadArchivesAsync started for lang={cfgSnapshot.Language}");
 
         try
         {
-            var result = await Task.Run(() => BuildIndexData());
+            var result = await Task.Run(() =>
+                BuildIndexData(cfgSnapshot, overridesSnapshot, prevBhd5, prevBhd5Dir, prevOodlePath));
+
+            if (IsDisposed || !IsHandleCreated)
+            {
+                result.NewOodle?.Dispose();
+                return;
+            }
+
+            if (result.DetectedGameDir is not null && string.IsNullOrWhiteSpace(_cfg.GameDir))
+            {
+                _cfg.GameDir = result.DetectedGameDir;
+                ModProject.SaveConfig(_cfg);
+            }
+
+            if (result.NewOodle is not null)
+            {
+                _oodle?.Dispose();
+                _oodle = result.NewOodle;
+            }
+            else if (result.ClearOodle)
+            {
+                _oodle?.Dispose();
+                _oodle = null;
+            }
+
             _bhd5 = result.Bhd5;
-            _oodle = result.Oodle;
+            _bhd5GameDir = result.Bhd5GameDir;
             _seamlessLocale = result.SeamlessLocale;
             _regulation = result.Regulation;
             _mergedArchives = result.MergedArchives;
@@ -1033,25 +1165,14 @@ public sealed class MainForm : Form
             _entryMap = result.EntryMap;
             _sameTextGroups = result.SameTextGroups;
             _presentFmgs = result.PresentFmgs;
+            _speakers = result.Speakers;
+            _speakerTalkCounts = result.SpeakerTalkCounts;
+            _activeSpeakerKey = null;
             _loadedSourcesDesc = result.SourcesDesc;
             _history.Clear();
             DiagnosticLogger.Info("Load", $"ReloadArchivesAsync finished in {sw.ElapsedMilliseconds}ms: entries={_allEntries.Count}, conflicts={_conflicts.Count}, sources={_loadedSourcesDesc}");
 
-            _selectedKey = null;
-            _dirtyEditor = false;
-            _dirtyLbl.Text = "";
-            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
-            _headerLbl.ForeColor = DarkTheme.FgMuted;
-            _conflictBanner.Visible = false;
-            _paramBanner.Visible = false;
-            _tagWarnBanner.Visible = false;
-            _origBox.Text = "";
-            _refBox.Text = "";
-            _suppressDirty = true;
-            _editBox.Text = "";
-            _suppressDirty = false;
-            _relatedPanel.Visible = false;
-            _syncCopiesChk.Visible = false;
+            ClearEditorPanel();
 
             if (_conflicts.Count == 0)
                 _onlyConflictsChk.Checked = false;
@@ -1059,6 +1180,8 @@ public sealed class MainForm : Form
 
             ApplyReferenceLayout();
             RefreshCategoryCombo();
+            RefreshNpcSpeakerCombo();
+            UpdateNpcSpeakerFilterVisibility();
             UpdateEditedCounter();
             UpdateUndoRedoMenus();
             ApplyFilter();
@@ -1066,6 +1189,8 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             DiagnosticLogger.Error("Load", "ReloadArchivesAsync failed", ex);
+            if (IsDisposed || !IsHandleCreated)
+                return;
             _statusLbl.Text = ex.Message;
             MessageBox.Show(
                 this,
@@ -1077,13 +1202,58 @@ public sealed class MainForm : Form
         finally
         {
             _isLoading = false;
-            _buildBtn.Enabled = true;
+            if (!IsDisposed)
+                SetBusyControlsEnabled(true);
         }
+    }
+
+    private static AppConfig CloneAppConfig(AppConfig src) => new()
+    {
+        GameDir = src.GameDir,
+        ModOverlayDir = src.ModOverlayDir,
+        OutputDir = src.OutputDir,
+        Language = src.Language,
+        UiLanguage = src.UiLanguage,
+        Compression = src.Compression,
+        SeamlessCoopDir = src.SeamlessCoopDir,
+        ReferenceLanguage = src.ReferenceLanguage,
+        CheckUpdatesOnStartup = src.CheckUpdatesOnStartup,
+        ActiveProfile = src.ActiveProfile,
+    };
+
+    private static OverridesDocument CloneOverrides(OverridesDocument src)
+    {
+        var copy = new OverridesDocument { Version = src.Version };
+        foreach (string arch in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
+        {
+            var dstArch = copy.GetArchiveMap(arch);
+            foreach (var (fmg, idMap) in src.GetArchiveMap(arch))
+                dstArch[fmg] = new Dictionary<string, string>(idMap, StringComparer.Ordinal);
+        }
+        foreach (var (arch, fmgMap) in src.Deleted)
+        {
+            var dstArch = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (fmg, ids) in fmgMap)
+                dstArch[fmg] = new List<string>(ids);
+            copy.Deleted[arch] = dstArch;
+        }
+        return copy;
+    }
+
+    private static string? GetOverrideFrom(OverridesDocument ovDoc, string archive, string fmgName, string idKey)
+    {
+        var map = ovDoc.GetArchiveMap(archive);
+        if (map.TryGetValue(fmgName, out var idMap) && idMap.TryGetValue(idKey, out string? val))
+            return val;
+        return null;
     }
 
     private (
         Bhd5Reader? Bhd5,
-        OodleNative? Oodle,
+        string? Bhd5GameDir,
+        OodleNative? NewOodle,
+        bool ClearOodle,
+        string? DetectedGameDir,
         LoadedSeamlessLocale? SeamlessLocale,
         RegulationIndex? Regulation,
         Dictionary<string, MergedArchive> MergedArchives,
@@ -1093,169 +1263,295 @@ public sealed class MainForm : Form
         Dictionary<(string, string, string), EntryRecord> EntryMap,
         Dictionary<(string, string, string), List<string>> SameTextGroups,
         List<string> PresentFmgs,
-        string SourcesDesc) BuildIndexData()
+        List<SpeakerOption> Speakers,
+        Dictionary<string, int> SpeakerTalkCounts,
+        string SourcesDesc) BuildIndexData(
+        AppConfig cfg,
+        OverridesDocument ovSnapshot,
+        Bhd5Reader? prevBhd5,
+        string? prevBhd5Dir,
+        string? prevOodlePath)
     {
-        string? gameDir = GameLocator.FindGameDirectory(_cfg.GameDir);
-        if (gameDir is not null && string.IsNullOrWhiteSpace(_cfg.GameDir))
+        string? detectedGameDir = null;
+        string? gameDir = GameLocator.FindGameDirectory(cfg.GameDir);
+        if (gameDir is not null && string.IsNullOrWhiteSpace(cfg.GameDir))
         {
-            _cfg.GameDir = gameDir;
-            ModProject.SaveConfig(_cfg);
+            detectedGameDir = gameDir;
+            cfg.GameDir = gameDir;
         }
 
-        OodleNative? oodle = OodleNative.TryLoad(GameLocator.FindOodleDll(gameDir));
-        Bhd5Reader? bhd5 = _bhd5;
-        if (gameDir is not null && bhd5 is null && GameLocator.IsValidGameDirectory(gameDir))
-        {
-            bhd5 = Bhd5Reader.Open(gameDir);
-        }
+        string? oodlePath = GameLocator.FindOodleDll(gameDir);
+        OodleNative? localOodle = null;
+        bool clearOodle = false;
+        OodleNative? activeOodle = _oodle;
 
-        var mergedArchives = new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase);
-        var conflicts = new Dictionary<(string, string, string), MergeConflict>();
-        var layerOrder = new List<string>();
-
-        foreach (string key in new[] { "item", "menu" })
+        if (!string.Equals(oodlePath, prevOodlePath, StringComparison.OrdinalIgnoreCase))
         {
-            MergedArchive? merged = ModProject.LoadMergedArchive(_cfg, bhd5, oodle, _cfg.Language, key);
-            if (merged is not null && merged.Fmgs.Count > 0)
+            if (!string.IsNullOrWhiteSpace(oodlePath))
             {
-                mergedArchives[key] = merged;
-                foreach (var (ck, cv) in merged.Conflicts)
-                    conflicts[(key, ck.FmgName, ck.Tid.ToString())] = cv;
-                foreach (string layer in merged.ActiveLayers)
-                {
-                    if (!layerOrder.Contains(layer, StringComparer.OrdinalIgnoreCase))
-                        layerOrder.Add(layer);
-                }
+                localOodle = OodleNative.TryLoad(oodlePath);
+                activeOodle = localOodle;
+            }
+            else
+            {
+                activeOodle = null;
+                clearOodle = true;
             }
         }
 
-        LoadedSeamlessLocale? seamlessLocale = null;
-        string? seamlessDir = SeamlessCoopLocale.FindLocaleDirectory(_cfg.SeamlessCoopDir, gameDir, _cfg.ModOverlayDir);
-        if (seamlessDir is not null)
+        try
         {
-            seamlessLocale = SeamlessCoopLocale.Load(seamlessDir, _cfg.Language);
-            if (seamlessLocale is not null)
-                layerOrder.Add("Seamless Co-op");
-        }
-
-        if (mergedArchives.Count == 0 && seamlessLocale is null)
-            throw new FileNotFoundException(UiStrings.T(UiLang, "NoSourceError"));
-
-        RegulationIndex? regulation = RegulationReader.TryLoad(_cfg.ModOverlayDir, gameDir, oodle);
-        if (regulation is not null)
-            layerOrder.Add(regulation.SourceLabel);
-
-        string? ResolveAnyFmgName(string baseFmgName, int tid)
-        {
-            if (mergedArchives.TryGetValue("item", out var itemArch))
+            Bhd5Reader? bhd5 = null;
+            string? bhd5Dir = null;
+            if (gameDir is not null && GameLocator.IsValidGameDirectory(gameDir))
             {
-                foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+                if (prevBhd5 is not null && string.Equals(prevBhd5Dir, gameDir, StringComparison.OrdinalIgnoreCase))
                 {
-                    string cand = TextMetadata.ApplyDlcSuffix(baseFmgName, suffix);
-                    if (itemArch.Fmgs.TryGetValue(cand, out var tbl) && tbl.TryGetValue(tid, out string? txt) && !string.IsNullOrWhiteSpace(txt))
-                        return txt;
+                    bhd5 = prevBhd5;
+                    bhd5Dir = prevBhd5Dir;
+                }
+                else
+                {
+                    bhd5 = Bhd5Reader.Open(gameDir);
+                    bhd5Dir = gameDir;
                 }
             }
-            return null;
-        }
 
-        var entries = new List<EntryRecord>(130000);
-        var entryMap = new Dictionary<(string, string, string), EntryRecord>(130000);
-        var sameTextGroups = new Dictionary<(string, string, string), List<string>>(90000);
-        var infusionCounts = new Dictionary<(string, string, string), int>();
-        var presentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var mergedArchives = new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase);
+            var conflicts = new Dictionary<(string, string, string), MergeConflict>();
+            var layerOrder = new List<string>();
 
-        foreach (var (archiveKey, merged) in mergedArchives)
-        {
-            var fmgDict = merged.Fmgs;
-            foreach (var (fmgName, idMap) in fmgDict)
+            foreach (string key in new[] { "item", "menu" })
             {
-                presentSet.Add(fmgName);
-                string? family = TextMetadata.GetFamilyForFmg(fmgName);
-                var (_, dlcSuffix) = TextMetadata.SplitDlcSuffix(fmgName);
-                Dictionary<int, string>? nameTable = null;
-                Dictionary<int, string>? baseNameTable = null;
-                string? resolvedNameFmg = null;
-                if (family is not null)
+                MergedArchive? merged = ModProject.LoadMergedArchive(cfg, bhd5, activeOodle, cfg.Language, key);
+                if (merged is not null && merged.Fmgs.Count > 0)
                 {
-                    string baseNameFmg = TextMetadata.PairedFamilies[family].NameFmg;
-                    string dlcNameFmg = TextMetadata.ApplyDlcSuffix(baseNameFmg, dlcSuffix);
-                    if (fmgDict.TryGetValue(dlcNameFmg, out nameTable))
-                        resolvedNameFmg = dlcNameFmg;
-                    fmgDict.TryGetValue(baseNameFmg, out baseNameTable);
-                    if (nameTable is null && baseNameTable is not null)
+                    mergedArchives[key] = merged;
+                    foreach (var (ck, cv) in merged.Conflicts)
+                        conflicts[(key, ck.FmgName, ck.Tid.ToString())] = cv;
+                    foreach (string layer in merged.ActiveLayers)
                     {
-                        nameTable = baseNameTable;
-                        resolvedNameFmg = baseNameFmg;
+                        if (!layerOrder.Contains(layer, StringComparer.OrdinalIgnoreCase))
+                            layerOrder.Add(layer);
                     }
                 }
+            }
 
-                bool isWeaponCopyFmg = TextMetadata.IsWeaponCopyFmg(fmgName);
+            LoadedSeamlessLocale? seamlessLocale = null;
+            string? seamlessDir = SeamlessCoopLocale.FindLocaleDirectory(cfg.SeamlessCoopDir, gameDir, cfg.ModOverlayDir);
+            if (seamlessDir is not null)
+            {
+                seamlessLocale = SeamlessCoopLocale.Load(seamlessDir, cfg.Language);
+                if (seamlessLocale is not null)
+                    layerOrder.Add("Seamless Co-op");
+            }
 
-                if (isWeaponCopyFmg)
+            if (mergedArchives.Count == 0 && seamlessLocale is null)
+                throw new FileNotFoundException(UiStrings.T(cfg.UiLanguage, "NoSourceError"));
+
+            RegulationIndex? regulation = RegulationReader.TryLoad(cfg.ModOverlayDir, gameDir, activeOodle);
+            if (regulation is not null)
+                layerOrder.Add(regulation.SourceLabel);
+
+            string? ResolveAnyFmgName(string baseFmgName, int tid)
+            {
+                if (mergedArchives.TryGetValue("item", out var itemArch))
                 {
-                    foreach (var (tid, orig) in idMap)
+                    foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
                     {
-                        if (string.IsNullOrEmpty(orig) || tid % 10000 == 0)
-                            continue;
-                        int baseId = (tid / 10000) * 10000;
-                        if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
+                        string cand = TextMetadata.ApplyDlcSuffix(baseFmgName, suffix);
+                        if (itemArch.Fmgs.TryGetValue(cand, out var tbl) && tbl.TryGetValue(tid, out string? txt) && !string.IsNullOrWhiteSpace(txt))
+                            return txt;
+                    }
+                }
+                return null;
+            }
+
+            var entries = new List<EntryRecord>(130000);
+            var entryMap = new Dictionary<(string, string, string), EntryRecord>(130000);
+            var sameTextGroups = new Dictionary<(string, string, string), List<string>>(90000);
+            var infusionCounts = new Dictionary<(string, string, string), int>();
+            var presentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string? ResolveNpcName(int npcId)
+            {
+                if (mergedArchives.TryGetValue("item", out var itemArch))
+                {
+                    string idKey = npcId.ToString();
+                    foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+                    {
+                        string cand = TextMetadata.ApplyDlcSuffix("NpcName.fmg", suffix);
+                        string? ov = GetOverrideFrom(ovSnapshot, "item", cand, idKey);
+                        if (!string.IsNullOrWhiteSpace(ov))
+                            return ov;
+                        if (itemArch.Fmgs.TryGetValue(cand, out var tbl) && tbl.TryGetValue(npcId, out string? txt) && !string.IsNullOrWhiteSpace(txt))
+                            return txt;
+                    }
+                }
+                return null;
+            }
+
+            foreach (var (archiveKey, merged) in mergedArchives)
+            {
+                var fmgDict = merged.Fmgs;
+                foreach (var (fmgName, idMap) in fmgDict)
+                {
+                    if (idMap.Count > 0)
+                        presentSet.Add(fmgName);
+                    string? family = TextMetadata.GetFamilyForFmg(fmgName);
+                    var (_, dlcSuffix) = TextMetadata.SplitDlcSuffix(fmgName);
+                    Dictionary<int, string>? nameTable = null;
+                    Dictionary<int, string>? baseNameTable = null;
+                    string? resolvedNameFmg = null;
+                    if (family is not null)
+                    {
+                        string baseNameFmg = TextMetadata.PairedFamilies[family].NameFmg;
+                        string dlcNameFmg = TextMetadata.ApplyDlcSuffix(baseNameFmg, dlcSuffix);
+                        if (fmgDict.TryGetValue(dlcNameFmg, out nameTable))
+                            resolvedNameFmg = dlcNameFmg;
+                        fmgDict.TryGetValue(baseNameFmg, out baseNameTable);
+                        if (nameTable is null && baseNameTable is not null)
                         {
-                            var k = (archiveKey, fmgName, baseId.ToString());
-                            infusionCounts[k] = infusionCounts.GetValueOrDefault(k) + 1;
+                            nameTable = baseNameTable;
+                            resolvedNameFmg = baseNameFmg;
                         }
                     }
+
+                    bool isWeaponCopyFmg = TextMetadata.IsWeaponCopyFmg(fmgName);
+
+                    if (isWeaponCopyFmg)
+                    {
+                        foreach (var (tid, orig) in idMap)
+                        {
+                            if (string.IsNullOrEmpty(orig) || tid % 10000 == 0)
+                                continue;
+                            int baseId = (tid / 10000) * 10000;
+                            if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
+                            {
+                                var k = (archiveKey, fmgName, baseId.ToString());
+                                infusionCounts[k] = infusionCounts.GetValueOrDefault(k) + 1;
+                            }
+                        }
+                    }
+
+                    foreach (var (tid, orig) in idMap.OrderBy(kv => kv.Key))
+                    {
+                        if (string.IsNullOrEmpty(orig))
+                            continue;
+
+                        string idKey = tid.ToString();
+                        var sgKey = (archiveKey, fmgName, orig);
+                        if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
+                        {
+                            sibs = new List<string>(1);
+                            sameTextGroups[sgKey] = sibs;
+                        }
+                        sibs.Add(idKey);
+
+                        string linkedName = "";
+                        if (nameTable is not null && !string.Equals(fmgName, resolvedNameFmg, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!TryResolveItemName(nameTable, tid, out linkedName) && baseNameTable is not null && baseNameTable != nameTable)
+                                TryResolveItemName(baseNameTable, tid, out linkedName);
+                        }
+
+                        bool isInfDup = false;
+                        if (isWeaponCopyFmg && tid % 10000 != 0)
+                        {
+                            int baseId = (tid / 10000) * 10000;
+                            if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
+                                isInfDup = true;
+                        }
+
+                        string srcLabel = merged.EntrySources.TryGetValue((fmgName, tid), out string? sl) ? sl : "Vanilla";
+                        merged.Conflicts.TryGetValue((fmgName, tid), out MergeConflict? conflict);
+                        ParamHintResult? regHint = regulation?.GetHint(fmgName, tid, ResolveAnyFmgName);
+                        if (string.IsNullOrEmpty(linkedName) && !string.IsNullOrEmpty(regHint?.ShortLinkFallback))
+                            linkedName = regHint.ShortLinkFallback;
+
+                        var rec = new EntryRecord
+                        {
+                            Archive = archiveKey,
+                            FmgName = fmgName,
+                            Tid = tid,
+                            IdKey = idKey,
+                            OrigText = orig,
+                            LinkedName = linkedName,
+                            IsInfusionDuplicate = isInfDup,
+                            IsPlaceholder = TextMetadata.IsPlaceholderText(orig, tid),
+                            SourceLabel = srcLabel,
+                            Conflict = conflict,
+                        };
+                        if (NpcDialogueMapper.IsTalkMsgFmg(fmgName))
+                        {
+                            PopulateSpeakerRecord(rec, regHint?.SearchTag, ovSnapshot, ResolveNpcName, entry => ResolveAnyFmgName("NpcName.fmg", entry));
+                        }
+                        else
+                        {
+                            string ov = GetOverrideFrom(ovSnapshot, archiveKey, fmgName, idKey) ?? "";
+                            string baseBlob = TextMetadata.NormalizeSearch($"{idKey} {linkedName} {srcLabel} {regHint?.SearchTag} {orig}");
+                            rec.BaseSearchBlob = baseBlob;
+                            rec.SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}");
+                        }
+                        entries.Add(rec);
+                        entryMap[rec.Key] = rec;
+                    }
+                }
+            }
+
+            foreach (var ((arch, fn, baseIdKey), cnt) in infusionCounts)
+            {
+                if (entryMap.TryGetValue((arch, fn, baseIdKey), out var rec))
+                    rec.InfusionCopyCount = cnt;
+            }
+
+            if (seamlessLocale is not null)
+            {
+                var stemToName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string key in seamlessLocale.KeyOrder)
+                {
+                    var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
+                    if (stem is not null && tabKey == "Name" && seamlessLocale.Entries.TryGetValue(key, out string? itemName))
+                        stemToName[stem] = itemName;
                 }
 
-                foreach (var (tid, orig) in idMap.OrderBy(kv => kv.Key))
+                int seq = 0;
+                foreach (string key in seamlessLocale.KeyOrder)
                 {
-                    if (string.IsNullOrEmpty(orig))
+                    if (!seamlessLocale.Entries.TryGetValue(key, out string? orig))
                         continue;
+                    seq++;
 
-                    string idKey = tid.ToString();
-                    var sgKey = (archiveKey, fmgName, orig);
+                    string catName = SeamlessCoopLocale.GetCategoryForKey(key);
+                    presentSet.Add(catName);
+
+                    var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
+                    string linkedName = "";
+                    if (stem is not null && tabKey != "Name" && stemToName.TryGetValue(stem, out string? nm))
+                        linkedName = nm;
+
+                    var sgKey = (SeamlessCoopLocale.ArchiveKey, catName, orig);
                     if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
                     {
                         sibs = new List<string>(1);
                         sameTextGroups[sgKey] = sibs;
                     }
-                    sibs.Add(idKey);
+                    sibs.Add(key);
 
-                    string linkedName = "";
-                    if (nameTable is not null && !string.Equals(fmgName, resolvedNameFmg, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!TryResolveItemName(nameTable, tid, out linkedName) && baseNameTable is not null && baseNameTable != nameTable)
-                            TryResolveItemName(baseNameTable, tid, out linkedName);
-                    }
-
-                    bool isInfDup = false;
-                    if (isWeaponCopyFmg && tid % 10000 != 0)
-                    {
-                        int baseId = (tid / 10000) * 10000;
-                        if (idMap.TryGetValue(baseId, out string? baseTxt) && baseTxt == orig)
-                            isInfDup = true;
-                    }
-
-                    string srcLabel = merged.EntrySources.TryGetValue((fmgName, tid), out string? sl) ? sl : "Vanilla";
-                    merged.Conflicts.TryGetValue((fmgName, tid), out MergeConflict? conflict);
-                    ParamHintResult? regHint = regulation?.GetHint(fmgName, tid, ResolveAnyFmgName);
-                    if (string.IsNullOrEmpty(linkedName) && !string.IsNullOrEmpty(regHint?.ShortLinkFallback))
-                        linkedName = regHint.ShortLinkFallback;
-
-                    string ov = GetOverride(archiveKey, fmgName, idKey) ?? "";
-                    string baseBlob = TextMetadata.NormalizeSearch($"{idKey} {linkedName} {srcLabel} {regHint?.SearchTag} {orig}");
+                    string ov = GetOverrideFrom(ovSnapshot, SeamlessCoopLocale.ArchiveKey, catName, key) ?? "";
+                    string baseBlob = TextMetadata.NormalizeSearch($"{key} {linkedName} Seamless Co-op {orig}");
                     var rec = new EntryRecord
                     {
-                        Archive = archiveKey,
-                        FmgName = fmgName,
-                        Tid = tid,
-                        IdKey = idKey,
+                        Archive = SeamlessCoopLocale.ArchiveKey,
+                        FmgName = catName,
+                        Tid = seq,
+                        IdKey = key,
                         OrigText = orig,
                         LinkedName = linkedName,
-                        IsInfusionDuplicate = isInfDup,
-                        IsPlaceholder = TextMetadata.IsPlaceholderText(orig, tid),
-                        SourceLabel = srcLabel,
-                        Conflict = conflict,
+                        IsInfusionDuplicate = false,
+                        IsPlaceholder = false,
+                        SourceLabel = "Seamless Co-op",
+                        Conflict = null,
                         BaseSearchBlob = baseBlob,
                         SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}"),
                     };
@@ -1263,87 +1559,96 @@ public sealed class MainForm : Form
                     entryMap[rec.Key] = rec;
                 }
             }
-        }
 
-        foreach (var ((arch, fn, baseIdKey), cnt) in infusionCounts)
-        {
-            if (entryMap.TryGetValue((arch, fn, baseIdKey), out var rec))
-                rec.InfusionCopyCount = cnt;
-        }
+            var refMap = TranslationHelper.LoadReferenceMap(cfg, bhd5, activeOodle, cfg.ReferenceLanguage, gameDir);
 
-        if (seamlessLocale is not null)
-        {
-            var stemToName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string key in seamlessLocale.KeyOrder)
+            // Materialize any custom/added/deleted override IDs not already present in base archives
+            MaterializeCustomOverrides(entries, entryMap, presentSet, ovSnapshot, ResolveNpcName);
+
+            entries.Sort((a, b) =>
             {
-                var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
-                if (stem is not null && tabKey == "Name" && seamlessLocale.Entries.TryGetValue(key, out string? itemName))
-                    stemToName[stem] = itemName;
-            }
+                int cmp = TextMetadata.GetFmgOrder(a.FmgName).CompareTo(TextMetadata.GetFmgOrder(b.FmgName));
+                return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
+            });
 
-            int seq = 0;
-            foreach (string key in seamlessLocale.KeyOrder)
+            var orderedPresent = presentSet
+                .OrderBy(TextMetadata.GetFmgOrder)
+                .ThenBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var (speakers, speakerTalkCounts) = BuildSpeakerCatalog(entries);
+            string desc = layerOrder.Count > 0 ? string.Join(" + ", layerOrder) : "Vanilla Data0.bdt";
+            return (bhd5, bhd5Dir, localOodle, clearOodle, detectedGameDir, seamlessLocale, regulation, mergedArchives, conflicts, refMap, entries, entryMap, sameTextGroups, orderedPresent, speakers, speakerTalkCounts, desc);
+        }
+        catch
+        {
+            localOodle?.Dispose();
+            throw;
+        }
+    }
+
+    private static void PopulateSpeakerRecord(
+        EntryRecord rec,
+        string? regSearchTag,
+        OverridesDocument ovSnapshot,
+        Func<int, string?> resolveLiveNpcName,
+        Func<int, string?>? resolveOrigNpcName)
+    {
+        string speakerAliases = "";
+        var sp = NpcDialogueMapper.ResolveSpeaker(rec.Tid, resolveLiveNpcName);
+        if (sp is { } spInfo)
+        {
+            rec.LinkedName = spInfo.DisplayName;
+            rec.SpeakerKey = spInfo.SpeakerKey;
+            rec.SpeakerNpcNameId = spInfo.PrimaryNpcNameId;
+            speakerAliases = spInfo.SearchAliases;
+            if (spInfo.PrimaryNpcNameId > 0 && resolveOrigNpcName is not null)
             {
-                if (!seamlessLocale.Entries.TryGetValue(key, out string? orig))
-                    continue;
-                seq++;
-
-                string catName = SeamlessCoopLocale.GetCategoryForKey(key);
-                presentSet.Add(catName);
-
-                var (stem, tabKey) = SeamlessCoopLocale.ParseItemKey(key);
-                string linkedName = "";
-                if (stem is not null && tabKey != "Name" && stemToName.TryGetValue(stem, out string? nm))
-                    linkedName = nm;
-
-                var sgKey = (SeamlessCoopLocale.ArchiveKey, catName, orig);
-                if (!sameTextGroups.TryGetValue(sgKey, out var sibs))
+                string? origNpc = resolveOrigNpcName(spInfo.PrimaryNpcNameId);
+                if (!string.IsNullOrWhiteSpace(origNpc) &&
+                    !string.Equals(origNpc.Trim(), spInfo.DisplayName, StringComparison.OrdinalIgnoreCase))
                 {
-                    sibs = new List<string>(1);
-                    sameTextGroups[sgKey] = sibs;
+                    speakerAliases = string.IsNullOrEmpty(speakerAliases)
+                        ? origNpc.Trim()
+                        : $"{speakerAliases} {origNpc.Trim()}";
                 }
-                sibs.Add(key);
-
-                string ov = GetOverride(SeamlessCoopLocale.ArchiveKey, catName, key) ?? "";
-                string baseBlob = TextMetadata.NormalizeSearch($"{key} {linkedName} Seamless Co-op {orig}");
-                var rec = new EntryRecord
-                {
-                    Archive = SeamlessCoopLocale.ArchiveKey,
-                    FmgName = catName,
-                    Tid = seq,
-                    IdKey = key,
-                    OrigText = orig,
-                    LinkedName = linkedName,
-                    IsInfusionDuplicate = false,
-                    IsPlaceholder = false,
-                    SourceLabel = "Seamless Co-op",
-                    Conflict = null,
-                    BaseSearchBlob = baseBlob,
-                    SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}"),
-                };
-                entries.Add(rec);
-                entryMap[rec.Key] = rec;
             }
         }
-
-        var refMap = TranslationHelper.LoadReferenceMap(_cfg, bhd5, oodle, _cfg.ReferenceLanguage, gameDir);
-
-        // Materialize any custom/added/deleted override IDs not already present in base archives
-        MaterializeCustomOverrides(entries, entryMap, presentSet);
-
-        entries.Sort((a, b) =>
+        else
         {
-            int cmp = TextMetadata.GetFmgOrder(a.FmgName).CompareTo(TextMetadata.GetFmgOrder(b.FmgName));
-            return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
-        });
+            rec.LinkedName = "";
+            rec.SpeakerKey = "";
+            rec.SpeakerNpcNameId = 0;
+        }
 
-        var orderedPresent = presentSet
-            .OrderBy(TextMetadata.GetFmgOrder)
-            .ThenBy(x => x, StringComparer.OrdinalIgnoreCase)
+        string ov = GetOverrideFrom(ovSnapshot, rec.Archive, rec.FmgName, rec.IdKey) ?? "";
+        string srcPart = rec.IsCustomEntry ? "Custom" : $"{rec.SourceLabel} {regSearchTag}";
+        string baseBlob = TextMetadata.NormalizeSearch($"{rec.IdKey} {rec.LinkedName} {srcPart} {speakerAliases} {rec.OrigText}");
+        rec.BaseSearchBlob = baseBlob;
+        rec.SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}");
+    }
+
+    private static (List<SpeakerOption> Speakers, Dictionary<string, int> Counts) BuildSpeakerCatalog(List<EntryRecord> entries)
+    {
+        var stats = new Dictionary<string, (string DisplayName, int Count, bool IsGenericGroup)>(StringComparer.Ordinal);
+        foreach (var rec in entries)
+        {
+            if (string.IsNullOrEmpty(rec.SpeakerKey) || rec.IsPlaceholder || !NpcDialogueMapper.IsTalkMsgFmg(rec.FmgName))
+                continue;
+            string name = string.IsNullOrWhiteSpace(rec.LinkedName) ? rec.SpeakerKey : rec.LinkedName;
+            if (stats.TryGetValue(rec.SpeakerKey, out var cur))
+                stats[rec.SpeakerKey] = (cur.DisplayName, cur.Count + 1, cur.IsGenericGroup);
+            else
+                stats[rec.SpeakerKey] = (name, 1, NpcDialogueMapper.ResolveSpeaker(rec.Tid, _ => null)?.IsGenericGroup ?? false);
+        }
+
+        var speakers = stats
+            .Select(kv => new SpeakerOption(kv.Key, kv.Value.DisplayName, kv.Value.Count, kv.Value.IsGenericGroup))
+            .OrderBy(s => s.IsGenericGroup)
+            .ThenBy(s => s.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-
-        string desc = layerOrder.Count > 0 ? string.Join(" + ", layerOrder) : "Vanilla Data0.bdt";
-        return (bhd5, oodle, seamlessLocale, regulation, mergedArchives, conflicts, refMap, entries, entryMap, sameTextGroups, orderedPresent, desc);
+        var counts = stats.ToDictionary(kv => kv.Key, kv => kv.Value.Count, StringComparer.Ordinal);
+        return (speakers, counts);
     }
 
     private static bool TryResolveItemName(Dictionary<int, string> nameTable, int tid, out string name)
@@ -1412,7 +1717,9 @@ public sealed class MainForm : Form
 
         if (_entryMap.TryGetValue((archive, fmgName, idKey), out var rec))
         {
-            rec.SearchBlob = TextMetadata.NormalizeSearch($"{rec.IdKey} {rec.LinkedName} {rec.SourceLabel} {rec.OrigText} {newText ?? ""}");
+            rec.SearchBlob = string.IsNullOrEmpty(newText)
+                ? rec.BaseSearchBlob
+                : TextMetadata.NormalizeSearch($"{rec.BaseSearchBlob} {newText}");
         }
     }
 
@@ -1440,9 +1747,7 @@ public sealed class MainForm : Form
         string q = TextMetadata.NormalizeSearch(_searchBox.Text);
         string[] tokens = q.Length > 0 ? q.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
 
-        string? targetFmg = _categoryCombo.SelectedIndex > 0 && _categoryCombo.SelectedIndex - 1 < _presentFmgs.Count
-            ? _presentFmgs[_categoryCombo.SelectedIndex - 1]
-            : null;
+        string? targetFmg = GetSelectedCategoryFmg();
 
         bool onlyEdited = _onlyEditedChk.Checked;
         bool onlyConflicts = _onlyConflictsChk.Checked;
@@ -1453,6 +1758,8 @@ public sealed class MainForm : Form
         foreach (var rec in _allEntries)
         {
             if (targetFmg is not null && !string.Equals(rec.FmgName, targetFmg, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (_activeSpeakerKey is not null && !string.Equals(rec.SpeakerKey, _activeSpeakerKey, StringComparison.Ordinal))
                 continue;
 
             bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
@@ -1483,6 +1790,7 @@ public sealed class MainForm : Form
             matches.Add(rec);
         }
 
+        _suppressListSelection = true;
         _listView.BeginUpdate();
         try
         {
@@ -1504,6 +1812,7 @@ public sealed class MainForm : Form
         finally
         {
             _listView.EndUpdate();
+            _suppressListSelection = false;
         }
         _listView.Invalidate();
         FitListTextColumn();
@@ -1512,6 +1821,8 @@ public sealed class MainForm : Form
         {
             _listView.BeginInvoke(() =>
             {
+                if (_listView.IsDisposed || !_listView.IsHandleCreated)
+                    return;
                 FitListTextColumn();
                 SyncListViewVerticalScrollBar();
             });
@@ -1566,15 +1877,13 @@ public sealed class MainForm : Form
         EntryRecord rec = _filteredEntries[e.ItemIndex];
         bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
         bool isEdited = isDeleted || GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
-        bool isSel = (e.ItemState & ListViewItemStates.Selected) != 0 || _listView.SelectedIndices.Contains(e.ItemIndex);
+        bool isSel = _listView.SelectedIndices.Contains(e.ItemIndex);
 
-        Color bg = isSel
-            ? DarkTheme.BgRowSelected
-            : (e.ItemIndex % 2 == 1 ? DarkTheme.BgRowAlt : DarkTheme.BgInput);
+        Color bg = isSel ? DarkTheme.BgRowSelected : DarkTheme.BgInput;
         using (var bgBrush = new SolidBrush(bg))
             e.Graphics.FillRectangle(bgBrush, e.Bounds);
 
-        using (var rowSepPen = new Pen(Color.FromArgb(18, 36, 60)))
+        using (var rowSepPen = new Pen(Color.FromArgb(32, 36, 44)))
             e.Graphics.DrawLine(rowSepPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
 
         if (e.ColumnIndex == 0)
@@ -1617,7 +1926,7 @@ public sealed class MainForm : Form
         }
 
         Color fg;
-        Font f = _listFont;
+        Font f = DarkTheme.FontList;
         TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
         switch (e.ColumnIndex)
         {
@@ -1627,7 +1936,7 @@ public sealed class MainForm : Form
                 break;
             case 2:
                 fg = isSel ? DarkTheme.FgAccent : DarkTheme.FgMuted;
-                f = _monoFont;
+                f = DarkTheme.FontMono;
                 flags |= TextFormatFlags.Right;
                 break;
             case 3:
@@ -1646,7 +1955,7 @@ public sealed class MainForm : Form
 
     private void OnListSelectedIndexChanged(object? sender, EventArgs e)
     {
-        if (_listView.SelectedIndices.Count == 0)
+        if (_suppressListSelection || _listView.SelectedIndices.Count == 0)
             return;
         int idx = _listView.SelectedIndices[0];
         if (idx < 0 || idx >= _filteredEntries.Count)
@@ -1656,7 +1965,27 @@ public sealed class MainForm : Form
         if (rec.Key == _selectedKey)
             return;
         if (!ConfirmDiscardUnsaved())
+        {
+            _suppressListSelection = true;
+            try
+            {
+                _listView.SelectedIndices.Clear();
+                if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var prevRec))
+                {
+                    int prevIdx = _filteredEntries.IndexOf(prevRec);
+                    if (prevIdx >= 0)
+                    {
+                        _listView.SelectedIndices.Add(prevIdx);
+                        _listView.EnsureVisible(prevIdx);
+                    }
+                }
+            }
+            finally
+            {
+                _suppressListSelection = false;
+            }
             return;
+        }
         LoadEntryIntoEditor(rec.Key);
     }
 
@@ -1670,11 +1999,19 @@ public sealed class MainForm : Form
         if (_entryMap.TryGetValue(key, out var rec))
         {
             int idx = _filteredEntries.IndexOf(rec);
-            _listView.SelectedIndices.Clear();
-            if (idx >= 0)
+            _suppressListSelection = true;
+            try
             {
-                _listView.SelectedIndices.Add(idx);
-                _listView.EnsureVisible(idx);
+                _listView.SelectedIndices.Clear();
+                if (idx >= 0)
+                {
+                    _listView.SelectedIndices.Add(idx);
+                    _listView.EnsureVisible(idx);
+                }
+            }
+            finally
+            {
+                _suppressListSelection = false;
             }
             LoadEntryIntoEditor(key);
         }
@@ -1687,7 +2024,7 @@ public sealed class MainForm : Form
             title += $" — {rec.LinkedName}";
         if (!string.IsNullOrEmpty(rec.SourceLabel) && !string.Equals(rec.SourceLabel, "Vanilla", StringComparison.OrdinalIgnoreCase))
             title += $"  [{rec.SourceLabel}]";
-        _headerLbl.ForeColor = DarkTheme.FgText;
+        _headerLbl.ForeColor = DarkTheme.FgAccent;
         _headerLbl.Text = title;
 
         if (rec.Conflict is not null)
@@ -1786,7 +2123,12 @@ public sealed class MainForm : Form
 
     private void RefreshRelatedTabs(EntryRecord rec)
     {
-        _relatedPanel.Controls.Clear();
+        while (_relatedPanel.Controls.Count > 0)
+        {
+            Control old = _relatedPanel.Controls[0];
+            _relatedPanel.Controls.RemoveAt(0);
+            old.Dispose();
+        }
         if (rec.Archive == SeamlessCoopLocale.ArchiveKey)
         {
             var (stem, _) = SeamlessCoopLocale.ParseItemKey(rec.IdKey);
@@ -1804,17 +2146,7 @@ public sealed class MainForm : Form
                     if (!_entryMap.TryGetValue((SeamlessCoopLocale.ArchiveKey, SeamlessCoopLocale.ItemsCategory, targetIdKey), out var targetRec))
                         continue;
                     any = true;
-                    var btn = new PillButton
-                    {
-                        Text = UiStrings.GetTabLabel(tabKey, UiLang),
-                        Variant = PillVariant.TabChip,
-                        IsSelectedChip = targetRec.Key == rec.Key,
-                        AutoSize = true,
-                        MinimumSize = new Size(76, 26),
-                        Padding = new Padding(10, 2, 10, 2),
-                        CornerRadius = 7,
-                        Margin = new Padding(0, 0, 6, 4),
-                    };
+                    var btn = CreateRelatedChipButton(UiStrings.GetTabLabel(tabKey, UiLang), selected: targetRec.Key == rec.Key);
                     var targetKey = targetRec.Key;
                     btn.Click += (_, _) => SelectEntryByKey(targetKey);
                     _relatedPanel.Controls.Add(btn);
@@ -1845,26 +2177,201 @@ public sealed class MainForm : Form
                 if (targetRec is null)
                     continue;
                 any = true;
-                var btn = new PillButton
-                {
-                    Text = UiStrings.GetTabLabel(tabKey, UiLang),
-                    Variant = PillVariant.TabChip,
-                    IsSelectedChip = targetRec.Key == rec.Key,
-                    AutoSize = true,
-                    MinimumSize = new Size(76, 26),
-                    Padding = new Padding(10, 2, 10, 2),
-                    CornerRadius = 7,
-                    Margin = new Padding(0, 0, 6, 4),
-                };
+                var btn = CreateRelatedChipButton(UiStrings.GetTabLabel(tabKey, UiLang), selected: targetRec.Key == rec.Key);
                 var targetKey = targetRec.Key;
                 btn.Click += (_, _) => SelectEntryByKey(targetKey);
                 _relatedPanel.Controls.Add(btn);
             }
             _relatedPanel.Visible = any;
+            return;
         }
-        else
+
+        if (NpcDialogueMapper.IsTalkMsgFmg(rec.FmgName))
         {
-            _relatedPanel.Visible = false;
+            bool any = false;
+            var (baseFmg, dlcSuffix) = TextMetadata.SplitDlcSuffix(rec.FmgName);
+            string mainFmg = TextMetadata.ApplyDlcSuffix("TalkMsg.fmg", dlcSuffix);
+            string altFmg = TextMetadata.ApplyDlcSuffix("TalkMsg_FemalePC_Alt.fmg", dlcSuffix);
+            if (!TryFindTargetRec(rec.Archive, mainFmg, rec.Tid, out var mainRec) && dlcSuffix.Length > 0)
+                TryFindTargetRec(rec.Archive, "TalkMsg.fmg", rec.Tid, out mainRec);
+            if (!TryFindTargetRec(rec.Archive, altFmg, rec.Tid, out var altRec) && dlcSuffix.Length > 0)
+                TryFindTargetRec(rec.Archive, "TalkMsg_FemalePC_Alt.fmg", rec.Tid, out altRec);
+
+            if (mainRec is not null && altRec is not null)
+            {
+                any = true;
+                var mainBtn = CreateRelatedChipButton(UiStrings.GetTabLabel("TalkMain", UiLang), selected: mainRec.Key == rec.Key);
+                var mainKey = mainRec.Key;
+                mainBtn.Click += (_, _) => SelectEntryByKey(mainKey);
+                _relatedPanel.Controls.Add(mainBtn);
+
+                var altBtn = CreateRelatedChipButton(UiStrings.GetTabLabel("TalkFemaleAlt", UiLang), selected: altRec.Key == rec.Key);
+                var altKey = altRec.Key;
+                altBtn.Click += (_, _) => SelectEntryByKey(altKey);
+                _relatedPanel.Controls.Add(altBtn);
+            }
+
+            if (rec.SpeakerNpcNameId > 0 && TryFindNpcNameRec(rec.SpeakerNpcNameId, out var npcRec) && npcRec is not null)
+            {
+                any = true;
+                var npcBtn = CreateRelatedChipButton(UiStrings.T(UiLang, "NpcNameBtn"), selected: false);
+                var npcKey = npcRec.Key;
+                npcBtn.Click += (_, _) => SelectEntryByKey(npcKey);
+                _relatedPanel.Controls.Add(npcBtn);
+            }
+
+            if (!string.IsNullOrEmpty(rec.SpeakerKey) &&
+                _speakerTalkCounts.TryGetValue(rec.SpeakerKey, out int lineCount) &&
+                lineCount > 0)
+            {
+                any = true;
+                string label = string.Format(UiStrings.T(UiLang, "NpcLinesBtn"), lineCount);
+                bool isActive = string.Equals(_activeSpeakerKey, rec.SpeakerKey, StringComparison.Ordinal);
+                var linesBtn = CreateRelatedChipButton(label, selected: isActive);
+                string spKey = rec.SpeakerKey;
+                linesBtn.Click += (_, _) => FilterByNpcSpeaker(spKey);
+                _relatedPanel.Controls.Add(linesBtn);
+            }
+
+            _relatedPanel.Visible = any;
+            return;
+        }
+
+        if (NpcDialogueMapper.IsNpcNameFmg(rec.FmgName))
+        {
+            string? spKey = NpcDialogueMapper.TryGetSpeakerKeyForNpcNameId(rec.Tid);
+            if (spKey is not null && _speakerTalkCounts.TryGetValue(spKey, out int lineCount) && lineCount > 0)
+            {
+                string label = string.Format(UiStrings.T(UiLang, "NpcLinesBtn"), lineCount);
+                bool isActive = string.Equals(_activeSpeakerKey, spKey, StringComparison.Ordinal);
+                var linesBtn = CreateRelatedChipButton(label, selected: isActive);
+                linesBtn.Click += (_, _) => FilterByNpcSpeaker(spKey);
+                _relatedPanel.Controls.Add(linesBtn);
+                _relatedPanel.Visible = true;
+                return;
+            }
+        }
+
+        _relatedPanel.Visible = false;
+    }
+
+    private static PillButton CreateRelatedChipButton(string text, bool selected)
+    {
+        return new PillButton
+        {
+            Text = text,
+            Variant = PillVariant.TabChip,
+            IsSelectedChip = selected,
+            AutoSize = true,
+            MinimumSize = new Size(76, 26),
+            Padding = new Padding(10, 2, 10, 2),
+            CornerRadius = 4,
+            Margin = new Padding(0, 0, 6, 4),
+        };
+    }
+
+    private bool TryFindNpcNameRec(int npcId, out EntryRecord? npcRec)
+    {
+        string idKey = npcId.ToString();
+        foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+        {
+            string cand = TextMetadata.ApplyDlcSuffix("NpcName.fmg", suffix);
+            if (_entryMap.TryGetValue(("item", cand, idKey), out npcRec))
+                return true;
+        }
+        npcRec = null;
+        return false;
+    }
+
+    private string? GetSelectedCategoryFmg()
+    {
+        return _categoryCombo.SelectedIndex > 0 && _categoryCombo.SelectedIndex - 1 < _presentFmgs.Count
+            ? _presentFmgs[_categoryCombo.SelectedIndex - 1]
+            : null;
+    }
+
+    private void RefreshNpcSpeakerCombo()
+    {
+        _suppressComboEvents = true;
+        _npcSpeakerCombo.Items.Clear();
+        _npcSpeakerCombo.Items.Add(string.Format(UiStrings.T(UiLang, "NpcFilterAll"), _speakers.Count));
+        string otherLabel = UiStrings.T(UiLang, "NpcUnknownGroup");
+        foreach (var sp in _speakers)
+        {
+            string prefix = sp.IsGenericGroup ? $"[{otherLabel}] " : "";
+            _npcSpeakerCombo.Items.Add($"{prefix}{sp.DisplayName} ({sp.Count})");
+        }
+
+        int targetIdx = 0;
+        if (_activeSpeakerKey is not null)
+        {
+            int idx = _speakers.FindIndex(s => string.Equals(s.SpeakerKey, _activeSpeakerKey, StringComparison.Ordinal));
+            if (idx >= 0)
+                targetIdx = idx + 1;
+            else
+                _activeSpeakerKey = null;
+        }
+        _npcSpeakerCombo.SelectedIndex = targetIdx;
+        _suppressComboEvents = false;
+    }
+
+    private void UpdateNpcSpeakerFilterVisibility()
+    {
+        string? targetFmg = GetSelectedCategoryFmg();
+        bool isTalkCat = targetFmg is not null && NpcDialogueMapper.IsTalkMsgFmg(targetFmg);
+        bool showCombo = _speakers.Count > 0 && (isTalkCat || _activeSpeakerKey is not null);
+        _npcSpeakerCombo.Visible = showCombo;
+        _clearSpeakerBtn.Visible = _activeSpeakerKey is not null;
+    }
+
+    private void ClearActiveSpeakerSelection(bool applyFilter)
+    {
+        _activeSpeakerKey = null;
+        _suppressComboEvents = true;
+        if (_npcSpeakerCombo.Items.Count > 0)
+            _npcSpeakerCombo.SelectedIndex = 0;
+        _suppressComboEvents = false;
+        UpdateNpcSpeakerFilterVisibility();
+        if (applyFilter)
+        {
+            ApplyFilter();
+            if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var curRec))
+                RefreshRelatedTabs(curRec);
+        }
+    }
+
+    private void FilterByNpcSpeaker(string speakerKey)
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        _activeSpeakerKey = speakerKey;
+        string? curFmg = GetSelectedCategoryFmg();
+
+        _suppressComboEvents = true;
+        if (curFmg is not null && !NpcDialogueMapper.IsTalkMsgFmg(curFmg) && _categoryCombo.Items.Count > 0)
+            _categoryCombo.SelectedIndex = 0;
+        int idx = _speakers.FindIndex(s => string.Equals(s.SpeakerKey, speakerKey, StringComparison.Ordinal));
+        if (idx >= 0 && idx + 1 < _npcSpeakerCombo.Items.Count)
+            _npcSpeakerCombo.SelectedIndex = idx + 1;
+        _suppressComboEvents = false;
+
+        _searchTimer.Stop();
+        if (!string.IsNullOrEmpty(_searchBox.Text))
+            _searchBox.Text = "";
+        _searchTimer.Stop();
+
+        UpdateNpcSpeakerFilterVisibility();
+        ApplyFilter();
+
+        if (_filteredEntries.Count > 0 && _listView.SelectedIndices.Count == 0)
+        {
+            _listView.SelectedIndices.Add(0);
+            _listView.EnsureVisible(0);
+        }
+        else if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var curRec))
+        {
+            RefreshRelatedTabs(curRec);
         }
     }
 
@@ -1985,6 +2492,35 @@ public sealed class MainForm : Form
         }
     }
 
+    private void ClearEditorPanel()
+    {
+        _selectedKey = null;
+        _dirtyEditor = false;
+        _dirtyLbl.Text = "";
+        _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+        _headerLbl.ForeColor = DarkTheme.FgMuted;
+        _conflictBanner.BannerText = "";
+        _conflictBanner.Visible = false;
+        _paramBanner.BannerText = "";
+        _paramBanner.Visible = false;
+        _tagWarnBanner.BannerText = "";
+        _tagWarnBanner.Visible = false;
+        _origBox.Text = "";
+        _refBox.Text = "";
+        _suppressDirty = true;
+        _editBox.Text = "";
+        _suppressDirty = false;
+        while (_relatedPanel.Controls.Count > 0)
+        {
+            Control old = _relatedPanel.Controls[0];
+            _relatedPanel.Controls.RemoveAt(0);
+            old.Dispose();
+        }
+        _relatedPanel.Visible = false;
+        _syncCopiesChk.Checked = false;
+        _syncCopiesChk.Visible = false;
+    }
+
     private bool ConfirmDiscardUnsaved()
     {
         if (!_dirtyEditor || _selectedKey is null)
@@ -1998,7 +2534,28 @@ public sealed class MainForm : Form
         if (res == DialogResult.Cancel)
             return false;
         if (res == DialogResult.Yes)
+        {
             SaveCurrentEntry();
+            return true;
+        }
+
+        // Discard cleanly so subsequent selection changes do not prompt twice.
+        if (_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+        {
+            bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
+            string? saved = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
+            string revertVal = (saved ?? rec.OrigText).Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+            _suppressDirty = true;
+            _editBox.Text = revertVal;
+            _suppressDirty = false;
+            _dirtyEditor = false;
+            _dirtyLbl.Text = isDeleted ? "✕ [DELETED]" : (saved is not null ? UiStrings.T(UiLang, "Saved") : "");
+            RefreshTagWarning();
+        }
+        else
+        {
+            _dirtyEditor = false;
+        }
         return true;
     }
 
@@ -2208,9 +2765,9 @@ public sealed class MainForm : Form
             if (!IsDisposed && !_isUpdating)
             {
                 _miCheckUpdates.Enabled = true;
-                _buildBtn.Enabled = true;
-                _miSettings.Enabled = true;
-                Cursor = Cursors.Default;
+                SetBusyControlsEnabled(!_isLoading);
+                if (!_isLoading)
+                    Cursor = Cursors.Default;
             }
         }
     }
@@ -2305,6 +2862,7 @@ public sealed class MainForm : Form
         if (string.Equals(_cfg.ReferenceLanguage, refLang, StringComparison.OrdinalIgnoreCase))
             return;
 
+        int reqVersion = ++_refLangRequestVersion;
         _cfg.ReferenceLanguage = refLang;
         ModProject.SaveConfig(_cfg);
         DiagnosticLogger.Action("UI", $"Reference language set to: {(string.IsNullOrWhiteSpace(refLang) ? "(off)" : refLang)}");
@@ -2318,13 +2876,20 @@ public sealed class MainForm : Form
             return;
         }
 
+        var cfgSnap = CloneAppConfig(_cfg);
+        Bhd5Reader? bhd5 = _bhd5;
+        OodleNative? oodle = _oodle;
         _statusLbl.Text = UiStrings.T(UiLang, "Loading");
         Cursor = Cursors.WaitCursor;
         try
         {
-            string? gameDir = GameLocator.FindGameDirectory(_cfg.GameDir);
-            _referenceMap = await Task.Run(() =>
-                TranslationHelper.LoadReferenceMap(_cfg, _bhd5, _oodle, refLang, gameDir));
+            string? gameDir = GameLocator.FindGameDirectory(cfgSnap.GameDir);
+            var loadedMap = await Task.Run(() =>
+                TranslationHelper.LoadReferenceMap(cfgSnap, bhd5, oodle, refLang, gameDir));
+            if (IsDisposed || !IsHandleCreated || reqVersion != _refLangRequestVersion)
+                return;
+
+            _referenceMap = loadedMap;
             ApplyReferenceLayout();
             if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var rec))
             {
@@ -2335,13 +2900,18 @@ public sealed class MainForm : Form
         }
         finally
         {
-            Cursor = Cursors.Default;
-            UpdateStatusBar();
+            if (!IsDisposed && reqVersion == _refLangRequestVersion && !_isLoading)
+            {
+                Cursor = Cursors.Default;
+                UpdateStatusBar();
+            }
         }
     }
 
     private void UndoEdit()
     {
+        if (!ConfirmDiscardUnsaved())
+            return;
         EditBatch? b = _history.PopUndo();
         if (b is not null)
             ApplyEditBatch(b, isUndo: true);
@@ -2349,6 +2919,8 @@ public sealed class MainForm : Form
 
     private void RedoEdit()
     {
+        if (!ConfirmDiscardUnsaved())
+            return;
         EditBatch? b = _history.PopRedo();
         if (b is not null)
             ApplyEditBatch(b, isUndo: false);
@@ -2357,10 +2929,14 @@ public sealed class MainForm : Form
     private void ApplyEditBatch(EditBatch batch, bool isUndo)
     {
         bool needListRefresh = false;
+        bool npcNameTouched = false;
         (string Archive, string FmgName, string IdKey)? jumpTo = null;
 
         foreach (var atom in batch.Changes)
         {
+            if (NpcDialogueMapper.IsNpcNameFmg(atom.FmgName))
+                npcNameTouched = true;
+
             string? targetOv = isUndo ? atom.OldOverride : atom.NewOverride;
             bool targetDel = isUndo ? atom.OldDeleted : atom.NewDeleted;
 
@@ -2382,6 +2958,7 @@ public sealed class MainForm : Form
             else if (targetOv is not null || targetDel)
             {
                 int tid = int.TryParse(atom.IdKey, out int parsedTid) ? parsedTid : _allEntries.Count + 1;
+                string customBaseBlob = TextMetadata.NormalizeSearch($"{atom.IdKey} Custom");
                 var newRec = new EntryRecord
                 {
                     Archive = atom.Archive,
@@ -2395,8 +2972,11 @@ public sealed class MainForm : Form
                     SourceLabel = "Custom",
                     Conflict = null,
                     IsCustomEntry = true,
-                    SearchBlob = TextMetadata.NormalizeSearch($"{atom.IdKey} Custom {targetOv ?? ""}"),
+                    BaseSearchBlob = customBaseBlob,
+                    SearchBlob = string.IsNullOrEmpty(targetOv) ? customBaseBlob : TextMetadata.NormalizeSearch($"{customBaseBlob} {targetOv}"),
                 };
+                if (NpcDialogueMapper.IsTalkMsgFmg(atom.FmgName))
+                    PopulateSpeakerRecord(newRec, null, _overrides, ResolveLiveNpcNameForTalk, ResolveOrigNpcNameForTalk);
                 _allEntries.Add(newRec);
                 _entryMap[key] = newRec;
                 if (!_presentFmgs.Contains(atom.FmgName, StringComparer.OrdinalIgnoreCase))
@@ -2408,6 +2988,11 @@ public sealed class MainForm : Form
             }
             jumpTo ??= key;
         }
+
+        if (npcNameTouched)
+            RefreshAllNpcSpeakerLinks();
+        else if (needListRefresh)
+            RefreshNpcSpeakerCatalogUi();
 
         if (needListRefresh)
         {
@@ -2428,7 +3013,7 @@ public sealed class MainForm : Form
         UpdateEditedCounter();
         UpdateUndoRedoMenus();
 
-        if (needListRefresh || _onlyEditedChk.Checked)
+        if (needListRefresh || npcNameTouched || _onlyEditedChk.Checked)
             ApplyFilter();
         else
         {
@@ -2440,6 +3025,52 @@ public sealed class MainForm : Form
             LoadEntryIntoEditor(_selectedKey.Value);
         else if (jumpTo is not null && _entryMap.ContainsKey(jumpTo.Value))
             SelectEntryByKey(jumpTo.Value);
+        else
+            ClearEditorPanel();
+    }
+
+    private string? ResolveLiveNpcNameForTalk(int npcId)
+    {
+        string idKey = npcId.ToString();
+        foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+        {
+            string cand = TextMetadata.ApplyDlcSuffix("NpcName.fmg", suffix);
+            string? ov = GetOverride("item", cand, idKey);
+            if (!string.IsNullOrWhiteSpace(ov))
+                return ov;
+            if (_entryMap.TryGetValue(("item", cand, idKey), out var npcRec) && !string.IsNullOrWhiteSpace(npcRec.OrigText))
+                return npcRec.OrigText;
+        }
+        return null;
+    }
+
+    private string? ResolveOrigNpcNameForTalk(int npcId)
+    {
+        string idKey = npcId.ToString();
+        foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+        {
+            string cand = TextMetadata.ApplyDlcSuffix("NpcName.fmg", suffix);
+            if (_entryMap.TryGetValue(("item", cand, idKey), out var npcRec) && !string.IsNullOrWhiteSpace(npcRec.OrigText))
+                return npcRec.OrigText;
+        }
+        return null;
+    }
+
+    private void RefreshNpcSpeakerCatalogUi()
+    {
+        (_speakers, _speakerTalkCounts) = BuildSpeakerCatalog(_allEntries);
+        RefreshNpcSpeakerCombo();
+        UpdateNpcSpeakerFilterVisibility();
+    }
+
+    private void RefreshAllNpcSpeakerLinks()
+    {
+        foreach (var rec in _allEntries)
+        {
+            if (NpcDialogueMapper.IsTalkMsgFmg(rec.FmgName))
+                PopulateSpeakerRecord(rec, null, _overrides, ResolveLiveNpcNameForTalk, ResolveOrigNpcNameForTalk);
+        }
+        RefreshNpcSpeakerCatalogUi();
     }
 
     private void OpenFindReplaceDialog()
@@ -2514,8 +3145,9 @@ public sealed class MainForm : Form
             defText = GetOverride(curRec.Archive, curRec.FmgName, curRec.IdKey) ?? curRec.OrigText;
             if (curRec.Archive != SeamlessCoopLocale.ArchiveKey)
             {
-                int cand = curRec.Tid + 10000;
-                while (_entryMap.ContainsKey((curRec.Archive, curRec.FmgName, cand.ToString())))
+                long cand = Math.Min((long)curRec.Tid + 10000, int.MaxValue - 1);
+                if (cand < 0) cand = 10000;
+                while (cand < int.MaxValue && _entryMap.ContainsKey((curRec.Archive, curRec.FmgName, cand.ToString())))
                     cand++;
                 defId = cand.ToString();
             }
@@ -2640,33 +3272,49 @@ public sealed class MainForm : Form
 
     private async Task ImportMissingFromEnglishAsync()
     {
-        if (!ConfirmDiscardUnsaved())
+        if (_isLoading || !ConfirmDiscardUnsaved())
             return;
 
+        SetBusyControlsEnabled(false);
         _statusLbl.Text = UiStrings.T(UiLang, "Loading");
         Cursor = Cursors.WaitCursor;
         List<MissingIdCandidate> missing;
         try
         {
+            var cfgSnap = CloneAppConfig(_cfg);
+            var ovSnap = CloneOverrides(_overrides);
+            Bhd5Reader? bhd5 = _bhd5;
+            OodleNative? oodle = _oodle;
+            var mergedSnap = _mergedArchives;
+
             missing = await Task.Run(() =>
-                TranslationHelper.FindMissingIdsFromLanguage(_cfg, _bhd5, _oodle, "engus", _mergedArchives, _overrides));
+                TranslationHelper.FindMissingIdsFromLanguage(cfgSnap, bhd5, oodle, "engus", mergedSnap, ovSnap));
+            if (IsDisposed || !IsHandleCreated)
+                return;
             DiagnosticLogger.Info("Tools", $"ImportMissingFromEnglishAsync scanned: missing={missing.Count}");
         }
         catch (Exception ex)
         {
             DiagnosticLogger.Error("Tools", "ImportMissingFromEnglishAsync failed", ex);
-            MessageBox.Show(
-                this,
-                ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
-                UiStrings.T(UiLang, "LoadErrorTitle"),
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            if (!IsDisposed && IsHandleCreated)
+            {
+                MessageBox.Show(
+                    this,
+                    ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
+                    UiStrings.T(UiLang, "LoadErrorTitle"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
             return;
         }
         finally
         {
-            Cursor = Cursors.Default;
-            UpdateStatusBar();
+            if (!IsDisposed)
+            {
+                SetBusyControlsEnabled(true);
+                Cursor = Cursors.Default;
+                UpdateStatusBar();
+            }
         }
 
         if (missing.Count == 0)
@@ -2976,17 +3624,21 @@ public sealed class MainForm : Form
     private bool MaterializeCustomOverrides(
         List<EntryRecord> entries,
         Dictionary<(string Archive, string FmgName, string IdKey), EntryRecord> entryMap,
-        ICollection<string> presentFmgs)
+        ICollection<string> presentFmgs,
+        OverridesDocument? ovDoc = null,
+        Func<int, string?>? resolveNpcName = null)
     {
+        var ovSource = ovDoc ?? _overrides;
+        var npcResolver = resolveNpcName ?? ResolveLiveNpcNameForTalk;
         bool addedAny = false;
         int customSeq = 1000000 + entries.Count;
         foreach (string archKey in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
         {
             var ovKeysByFmg = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(archKey))
+            foreach (var (fmgName, idMap) in ovSource.GetArchiveMap(archKey))
                 ovKeysByFmg[fmgName] = idMap.Keys;
 
-            if (_overrides.Deleted.TryGetValue(archKey, out var delArchMap))
+            if (ovSource.Deleted.TryGetValue(archKey, out var delArchMap))
             {
                 foreach (var (fmgName, delKeys) in delArchMap)
                 {
@@ -3006,7 +3658,7 @@ public sealed class MainForm : Form
                     if (!presentFmgs.Contains(fmgName))
                         presentFmgs.Add(fmgName);
                     int tid = int.TryParse(idKey, out int parsedTid) ? parsedTid : customSeq++;
-                    string ovVal = GetOverride(archKey, fmgName, idKey) ?? "";
+                    string ovVal = GetOverrideFrom(ovSource, archKey, fmgName, idKey) ?? "";
                     string baseBlob = TextMetadata.NormalizeSearch($"{idKey} Custom");
                     var rec = new EntryRecord
                     {
@@ -3024,6 +3676,8 @@ public sealed class MainForm : Form
                         BaseSearchBlob = baseBlob,
                         SearchBlob = ovVal.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ovVal}"),
                     };
+                    if (NpcDialogueMapper.IsTalkMsgFmg(fmgName))
+                        PopulateSpeakerRecord(rec, null, ovSource, npcResolver, ResolveOrigNpcNameForTalk);
                     entries.Add(rec);
                     entryMap[rec.Key] = rec;
                     addedAny = true;
@@ -3061,12 +3715,12 @@ public sealed class MainForm : Form
         Text = $"{UiStrings.T(UiLang, "AppTitle")} v{UpdateService.CurrentVersionString} [{activeName}]";
     }
 
-    private void SwitchProfile(string targetProfileId)
+    private void SwitchProfile(string targetProfileId, bool skipDiscardPrompt = false)
     {
         if (string.Equals(targetProfileId, _activeProfileId, StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!ConfirmDiscardUnsaved())
+        if (!skipDiscardPrompt && !ConfirmDiscardUnsaved())
         {
             RefreshProfileCombo();
             return;
@@ -3100,14 +3754,21 @@ public sealed class MainForm : Form
 
         foreach (var rec in _allEntries)
         {
-            string ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) ?? "";
-            rec.SearchBlob = ov.Length == 0
-                ? rec.BaseSearchBlob
-                : TextMetadata.NormalizeSearch($"{rec.BaseSearchBlob} {ov}");
+            if (NpcDialogueMapper.IsTalkMsgFmg(rec.FmgName))
+            {
+                PopulateSpeakerRecord(rec, null, _overrides, ResolveLiveNpcNameForTalk, ResolveOrigNpcNameForTalk);
+            }
+            else
+            {
+                string ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) ?? "";
+                rec.SearchBlob = ov.Length == 0
+                    ? rec.BaseSearchBlob
+                    : TextMetadata.NormalizeSearch($"{rec.BaseSearchBlob} {ov}");
+            }
         }
 
         int prevFmgCount = _presentFmgs.Count;
-        if (MaterializeCustomOverrides(_allEntries, _entryMap, _presentFmgs))
+        if (MaterializeCustomOverrides(_allEntries, _entryMap, _presentFmgs, _overrides, ResolveLiveNpcNameForTalk))
             listChanged = true;
 
         if (_presentFmgs.Count != prevFmgCount)
@@ -3136,28 +3797,13 @@ public sealed class MainForm : Form
         UpdateEditedCounter();
         UpdateUndoRedoMenus();
         RefreshProfileCombo();
+        RefreshNpcSpeakerCatalogUi();
         ApplyFilter();
 
         if (_selectedKey is not null && _entryMap.ContainsKey(_selectedKey.Value))
-        {
             LoadEntryIntoEditor(_selectedKey.Value);
-        }
         else
-        {
-            _selectedKey = null;
-            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
-            _headerLbl.ForeColor = DarkTheme.FgMuted;
-            _conflictBanner.Visible = false;
-            _paramBanner.Visible = false;
-            _relatedPanel.Visible = false;
-            _syncCopiesChk.Visible = false;
-            _origBox.Text = "";
-            _refBox.Text = "";
-            _suppressDirty = true;
-            _editBox.Text = "";
-            _suppressDirty = false;
-            RefreshTagWarning();
-        }
+            ClearEditorPanel();
     }
 
     private void QuickCreateProfile()
@@ -3194,17 +3840,19 @@ public sealed class MainForm : Form
 
         using var dlg = new ProfilesDialog(_cfg.Language, UiLang);
         DialogResult res = dlg.ShowDialog(this);
+        var manifestAfter = ProfileManager.LoadManifest();
+        bool oldStillExists = manifestAfter.Profiles.Any(p => string.Equals(p.Id, _activeProfileId, StringComparison.OrdinalIgnoreCase));
         string currentManifestActive = ProfileManager.GetActiveProfile().Id;
         if (res == DialogResult.OK)
         {
             if (!string.Equals(dlg.SelectedProfileId, _activeProfileId, StringComparison.OrdinalIgnoreCase))
-                SwitchProfile(dlg.SelectedProfileId);
+                SwitchProfile(dlg.SelectedProfileId, skipDiscardPrompt: !oldStillExists);
             else if (dlg.ProfilesChanged)
                 RefreshProfileCombo();
         }
         else if (!string.Equals(currentManifestActive, _activeProfileId, StringComparison.OrdinalIgnoreCase))
         {
-            SwitchProfile(currentManifestActive);
+            SwitchProfile(currentManifestActive, skipDiscardPrompt: !oldStillExists);
         }
         else if (dlg.ProfilesChanged)
         {
@@ -3216,9 +3864,10 @@ public sealed class MainForm : Form
     {
         if (disposing)
         {
-            _monoFont.Dispose();
-            _listFont.Dispose();
-            _semiboldFont.Dispose();
+            _searchTimer.Stop();
+            _searchTimer.Dispose();
+            _oodle?.Dispose();
+            _oodle = null;
             _toolTip.Dispose();
         }
         base.Dispose(disposing);

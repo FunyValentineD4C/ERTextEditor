@@ -52,7 +52,7 @@ internal static class OceanDraw
 }
 
 /// <summary>
-/// Deep Prussian header bar with subtle atmospheric bloom and a 2px chromatic prism horizon border.
+/// Classic flat dark charcoal top header bar with a clean 1px bottom border.
 /// </summary>
 public sealed class AtmosphericHeaderPanel : Panel
 {
@@ -73,60 +73,27 @@ public sealed class AtmosphericHeaderPanel : Panel
         var g = e.Graphics;
         int w = Math.Max(1, Width);
         int h = Math.Max(1, Height);
-        var rect = new Rectangle(0, 0, w, h);
 
-        using (var baseBrush = new LinearGradientBrush(
-            rect,
-            Color.FromArgb(14, 34, 58),
-            DarkTheme.BgMain,
-            LinearGradientMode.Horizontal))
-        {
-            g.FillRectangle(baseBrush, rect);
-        }
+        using (var bgBrush = new SolidBrush(DarkTheme.BgMain))
+            g.FillRectangle(bgBrush, 0, 0, w, h);
 
-        // Soft upper-left cyan/ocean bloom reminiscent of the atmospheric reference
-        using var bloomPath = new GraphicsPath();
-        bloomPath.AddEllipse(-60, -70, 380, 210);
-        using (var bloom = new PathGradientBrush(bloomPath))
+        if (h >= 2)
         {
-            bloom.CenterColor = Color.FromArgb(46, 120, 176, 190);
-            bloom.SurroundColors = new[] { Color.FromArgb(0, DarkTheme.BgMain) };
-            g.FillPath(bloom, bloomPath);
-        }
-
-        // Warm-to-cool chromatic prism horizon accent along the bottom edge (2px)
-        if (h >= 3 && w > 8)
-        {
-            var lineRect = new Rectangle(0, h - 2, w, 2);
-            using var prism = new LinearGradientBrush(lineRect, DarkTheme.BgMain, DarkTheme.BgMain, LinearGradientMode.Horizontal);
-            prism.InterpolationColors = new ColorBlend
-            {
-                Positions = new[] { 0.0f, 0.14f, 0.36f, 0.50f, 0.64f, 0.84f, 1.0f },
-                Colors = new[]
-                {
-                    Color.FromArgb(30, 58, 90),
-                    DarkTheme.BgAccent,
-                    DarkTheme.FgAccent,
-                    DarkTheme.FgText,
-                    DarkTheme.PrismWarm,
-                    DarkTheme.PrismViolet,
-                    Color.FromArgb(30, 58, 90),
-                },
-            };
-            g.FillRectangle(prism, lineRect);
+            using var linePen = new Pen(DarkTheme.Border);
+            g.DrawLine(linePen, 0, h - 1, w, h - 1);
         }
     }
 }
 
 /// <summary>
-/// Frosted Prussian card container with rounded corners, subtle top sheen, and optional focus glow.
+/// Flat neutral dark panel container with crisp borders and optional focus highlight.
 /// </summary>
 public class GlassCardPanel : Panel
 {
     private bool _highlightFocused;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public int CornerRadius { get; set; } = 10;
+    public int CornerRadius { get; set; } = 5;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color FillColor { get; set; } = DarkTheme.BgPanel;
@@ -173,34 +140,24 @@ public class GlassCardPanel : Panel
         using (var fill = new SolidBrush(FillColor))
             g.FillPath(fill, cardPath);
 
-        // Subtle atmospheric top sheen line inside card
-        using (var sheenPen = new Pen(Color.FromArgb(40, 120, 176, 190)))
-            g.DrawLine(sheenPen, CornerRadius, 1.5f, Width - CornerRadius, 1.5f);
-
-        Color border = _highlightFocused ? DarkTheme.FgAccent : CardBorderColor;
-        using var borderPen = new Pen(border, _highlightFocused ? 1.4f : 1f);
+        Color border = _highlightFocused ? DarkTheme.BorderGlow : CardBorderColor;
+        using var borderPen = new Pen(border, 1f);
         g.DrawPath(borderPen, cardPath);
     }
 }
 
 /// <summary>
-/// Inset dark input frame that wraps a borderless TextBox with comfortable inner padding and focus halo.
+/// Inset dark input frame that wraps a borderless TextBox with comfortable inner padding and focus border.
 /// </summary>
 public sealed class InsetInputHost : GlassCardPanel
 {
-    [DllImport("user32.dll")]
-    private static extern bool ShowScrollBar(nint hWnd, int wBar, bool bShow);
-
-    [DllImport("user32.dll")]
-    private static extern nint SendMessage(nint hWnd, int msg, nint wParam, nint lParam);
-
     private const int SB_VERT = 1;
-    private const int EM_GETLINECOUNT = 0x00BA;
+    private const uint EM_GETLINECOUNT = 0x00BA;
     private TextBox? _hosted;
 
     public InsetInputHost()
     {
-        CornerRadius = 7;
+        CornerRadius = 4;
         FillColor = DarkTheme.BgInput;
         CardBorderColor = DarkTheme.Border;
         Padding = new Padding(10, 7, 10, 7);
@@ -225,9 +182,9 @@ public sealed class InsetInputHost : GlassCardPanel
                     return;
                 try
                 {
-                    int lineCount = (int)SendMessage(tb.Handle, EM_GETLINECOUNT, 0, 0);
+                    int lineCount = (int)DarkTheme.SendMessage(tb.Handle, EM_GETLINECOUNT, 0, 0);
                     int visibleLines = Math.Max(1, tb.ClientSize.Height / Math.Max(1, tb.Font.Height));
-                    ShowScrollBar(tb.Handle, SB_VERT, lineCount > visibleLines);
+                    DarkTheme.ShowScrollBar(tb.Handle, SB_VERT, lineCount > visibleLines);
                 }
                 catch
                 {
@@ -264,19 +221,33 @@ public sealed class InsetInputHost : GlassCardPanel
 public sealed class OceanComboBox : ComboBox
 {
     private const int WM_PAINT = 0x000F;
-    private const int ButtonWidth = 22;
     private bool _hovered;
+
+    private int ScaledButtonWidth => Math.Max(18, (int)Math.Round(22f * DeviceDpi / 96f));
 
     public OceanComboBox()
     {
         DropDownStyle = ComboBoxStyle.DropDownList;
         FlatStyle = FlatStyle.Flat;
         DrawMode = DrawMode.OwnerDrawFixed;
-        ItemHeight = 20;
+        ItemHeight = Math.Max(18, Font.Height + 5);
         BackColor = DarkTheme.BgInput;
         ForeColor = DarkTheme.FgText;
         Cursor = Cursors.Hand;
         DarkTheme.EnableDarkScrollBars(this);
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        ItemHeight = Math.Max(18, Font.Height + 5);
+    }
+
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        ItemHeight = Math.Max(18, Font.Height + 5);
+        Invalidate();
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -316,16 +287,17 @@ public sealed class OceanComboBox : ComboBox
         if (m.Msg != WM_PAINT || Width < 10 || Height < 10 || !IsHandleCreated)
             return;
 
+        int btnW = ScaledButtonWidth;
         using var g = Graphics.FromHwnd(Handle);
         // Repaint dark inner rim so Win32 flat white borders are hidden without touching text
         using (var rimBrush = new SolidBrush(DarkTheme.BgInput))
         {
-            g.FillRectangle(rimBrush, 1, 1, Math.Max(1, Width - ButtonWidth - 2), 2);
-            g.FillRectangle(rimBrush, 1, Height - 3, Math.Max(1, Width - ButtonWidth - 2), 2);
+            g.FillRectangle(rimBrush, 1, 1, Math.Max(1, Width - btnW - 2), 2);
+            g.FillRectangle(rimBrush, 1, Height - 3, Math.Max(1, Width - btnW - 2), 2);
             g.FillRectangle(rimBrush, 1, 1, 2, Height - 2);
         }
 
-        var btnRect = new Rectangle(Width - ButtonWidth - 1, 1, ButtonWidth, Height - 2);
+        var btnRect = new Rectangle(Width - btnW - 1, 1, btnW, Height - 2);
         Color btnBg = (DroppedDown || _hovered) ? DarkTheme.BgButtonHover : DarkTheme.BgButton;
         using (var btnBrush = new SolidBrush(btnBg))
             g.FillRectangle(btnBrush, btnRect);
@@ -335,7 +307,8 @@ public sealed class OceanComboBox : ComboBox
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float cx = btnRect.Left + btnRect.Width / 2f;
         float cy = btnRect.Top + btnRect.Height / 2f + 0.5f;
-        using (var chevPen = new Pen(DarkTheme.FgAccent, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        Color chevCol = (DroppedDown || _hovered) ? DarkTheme.FgText : DarkTheme.FgMuted;
+        using (var chevPen = new Pen(chevCol, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
         {
             g.DrawLines(chevPen, new[]
             {
@@ -345,7 +318,7 @@ public sealed class OceanComboBox : ComboBox
             });
         }
 
-        Color borderCol = (Focused || DroppedDown || _hovered) ? DarkTheme.FgAccent : DarkTheme.Border;
+        Color borderCol = (Focused || DroppedDown || _hovered) ? DarkTheme.BorderGlow : DarkTheme.Border;
         using var borderPen = new Pen(borderCol, 1f);
         g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
     }
@@ -360,7 +333,7 @@ public enum PillVariant
 }
 
 /// <summary>
-/// Native-compatible owner-drawn rounded button with consistent Ocean Solitude states and focus ring.
+/// Native-compatible owner-drawn flat button with crisp dark charcoal states and focus ring.
 /// </summary>
 public sealed class PillButton : Button
 {
@@ -384,7 +357,7 @@ public sealed class PillButton : Button
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public int CornerRadius { get; set; } = 7;
+    public int CornerRadius { get; set; } = 4;
 
     public PillButton()
     {
@@ -435,14 +408,16 @@ public sealed class PillButton : Button
         {
             case PillVariant.Primary:
                 bg = !Enabled ? DarkTheme.BgButton : _pressed ? DarkTheme.BgAccentPress : _hovered ? DarkTheme.BgAccentHover : DarkTheme.BgAccent;
-                border = Enabled ? DarkTheme.FgAccent : DarkTheme.Border;
+                border = Enabled ? DarkTheme.BorderGlow : DarkTheme.Border;
+                if (Enabled) fg = Color.White;
                 break;
 
             case PillVariant.TabChip:
                 if (_selectedChip)
                 {
                     bg = _hovered ? DarkTheme.BgAccentHover : DarkTheme.BgAccent;
-                    border = DarkTheme.FgAccent;
+                    border = DarkTheme.BorderGlow;
+                    fg = Color.White;
                 }
                 else
                 {
@@ -504,6 +479,8 @@ public sealed class PillToggleChip : CheckBox
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color ActiveAccent { get; set; } = DarkTheme.FgAccent;
 
+    private int ScaledHeight => Math.Max((int)Math.Round(25f * DeviceDpi / 96f), Font.Height + 9);
+
     public PillToggleChip()
     {
         SetStyle(
@@ -515,19 +492,33 @@ public sealed class PillToggleChip : CheckBox
         UseMnemonic = false;
         AutoSize = false;
         Cursor = Cursors.Hand;
-        Height = 25;
+        Height = ScaledHeight;
     }
 
     public override Size GetPreferredSize(Size proposedSize)
     {
-        Size textSz = TextRenderer.MeasureText(Text, Font, new Size(600, 24), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        return new Size(textSz.Width + 28, 25);
+        int h = ScaledHeight;
+        int pad = Math.Max(28, (int)Math.Round(28f * DeviceDpi / 96f));
+        Size textSz = TextRenderer.MeasureText(Text, Font, new Size(600, h), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        return new Size(textSz.Width + pad, h);
     }
 
     protected override void OnTextChanged(EventArgs e)
     {
         base.OnTextChanged(e);
-        Width = GetPreferredSize(Size.Empty).Width;
+        Size = GetPreferredSize(Size.Empty);
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        Size = GetPreferredSize(Size.Empty);
+    }
+
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        Size = GetPreferredSize(Size.Empty);
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -545,14 +536,14 @@ public sealed class PillToggleChip : CheckBox
 
         var rect = new RectangleF(0.5f, 0.5f, Math.Max(4, Width - 1.5f), Math.Max(4, Height - 1.5f));
         Color bg = Checked
-            ? Color.FromArgb(42, ActiveAccent.R, ActiveAccent.G, ActiveAccent.B)
+            ? Color.FromArgb(34, ActiveAccent.R, ActiveAccent.G, ActiveAccent.B)
             : (_hovered ? DarkTheme.BgButton : DarkTheme.BgInput);
         Color border = Checked
-            ? ActiveAccent
+            ? (ActiveAccent == DarkTheme.FgAccent ? DarkTheme.BorderGlow : ActiveAccent)
             : (_hovered ? DarkTheme.BorderGlow : DarkTheme.Border);
         Color fg = Checked ? DarkTheme.FgText : (_hovered ? DarkTheme.FgText : DarkTheme.FgMuted);
 
-        using var pill = OceanDraw.CreateRoundedRect(rect, 11.5f);
+        using var pill = OceanDraw.CreateRoundedRect(rect, 4f);
         using (var b = new SolidBrush(bg))
             g.FillPath(b, pill);
         using (var p = new Pen(border, 1f))
@@ -575,7 +566,7 @@ public sealed class PillToggleChip : CheckBox
         {
             using var focusPen = new Pen(ActiveAccent, 1f) { DashStyle = DashStyle.Dot };
             var fr = RectangleF.Inflate(rect, -1.5f, -1.5f);
-            using var fp = OceanDraw.CreateRoundedRect(fr, 10f);
+            using var fp = OceanDraw.CreateRoundedRect(fr, 3f);
             g.DrawPath(focusPen, fp);
         }
 
@@ -660,10 +651,10 @@ public sealed class AccentBannerPanel : Panel
             return;
 
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = OceanDraw.CreateRoundedRect(rect, 6);
-        using (var fill = new SolidBrush(Color.FromArgb(26, _accentColor.R, _accentColor.G, _accentColor.B)))
+        using var path = OceanDraw.CreateRoundedRect(rect, 4);
+        using (var fill = new SolidBrush(DarkTheme.BgPanelAlt))
             g.FillPath(fill, path);
-        using (var borderPen = new Pen(Color.FromArgb(75, _accentColor.R, _accentColor.G, _accentColor.B), 1f))
+        using (var borderPen = new Pen(DarkTheme.Border, 1f))
             g.DrawPath(borderPen, path);
 
         // 3px vertical semantic accent bar on left

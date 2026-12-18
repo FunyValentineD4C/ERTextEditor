@@ -30,12 +30,14 @@ public sealed class CreateProfileDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(16),
             ColumnCount = 1,
             RowCount = 5,
@@ -91,12 +93,20 @@ public sealed class CreateProfileDialog : Form
 
         var okBtn = new Button { Text = "OK", UseMnemonic = false, AutoSize = true, Padding = new Padding(14, 4, 14, 4) };
         DarkTheme.StyleButton(okBtn, accent: true);
+        void AdjustDialogHeight()
+        {
+            int prefH = root.GetPreferredSize(new Size(ClientSize.Width, 0)).Height;
+            if (prefH > ClientSize.Height)
+                ClientSize = new Size(ClientSize.Width, prefH + 4);
+        }
+
         okBtn.Click += (_, _) =>
         {
             string? err = _validator(_nameBox.Text.Trim());
             if (!string.IsNullOrEmpty(err))
             {
                 _errLbl.Text = err;
+                AdjustDialogHeight();
                 return;
             }
             DialogResult = DialogResult.OK;
@@ -115,7 +125,7 @@ public sealed class CreateProfileDialog : Form
 
         AcceptButton = okBtn;
         CancelButton = cancelBtn;
-        Shown += (_, _) => { _nameBox.Focus(); _nameBox.SelectAll(); };
+        Shown += (_, _) => { AdjustDialogHeight(); _nameBox.Focus(); _nameBox.SelectAll(); };
     }
 }
 
@@ -148,7 +158,7 @@ public sealed class ProfilesDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         BuildLayout();

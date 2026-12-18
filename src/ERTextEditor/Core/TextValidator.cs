@@ -16,17 +16,21 @@ public sealed record ValidationReport(List<ValidationIssue> Issues)
     public bool HasWarnings => Issues.Count > 0;
 }
 
-public static class TextValidator
+public static partial class TextValidator
 {
     private readonly record struct PrintfSpec(string Raw, string Class);
 
-    private static readonly Regex PrintfRegex = new(
-        @"%(?:%|[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L)?[diuoxXfFeEgGaAcspn])",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"%(?:%|[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L|I64|I32)?[diuoxXfFeEgGaAcCsSpn])")]
+    private static partial Regex PrintfRegex();
 
-    private static readonly Regex EngineTagRegex = new(@"<\?[^?>]*\?>", RegexOptions.Compiled);
-    private static readonly Regex FontOpenRegex = new(@"<font\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex FontCloseRegex = new(@"</font\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"<\?[^?>]*\?>")]
+    private static partial Regex EngineTagRegex();
+
+    [GeneratedRegex(@"<font\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex FontOpenRegex();
+
+    [GeneratedRegex(@"</font\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex FontCloseRegex();
 
     public static ValidationReport Validate(string origText, string editedText, string uiLang, bool checkBracePlaceholders = false)
     {
@@ -88,8 +92,8 @@ public static class TextValidator
         }
 
         // Check engine <?...?> tags.
-        var origEngineTags = EngineTagRegex.Matches(origText).Select(m => m.Value).ToList();
-        var curEngineTags = EngineTagRegex.Matches(editedText).Select(m => m.Value).ToList();
+        var origEngineTags = EngineTagRegex().Matches(origText).Select(m => m.Value).ToList();
+        var curEngineTags = EngineTagRegex().Matches(editedText).Select(m => m.Value).ToList();
         var missingEngineTags = origEngineTags
             .Where(t => curEngineTags.Count(c => c == t) < origEngineTags.Count(o => o == t))
             .Distinct()
@@ -105,7 +109,9 @@ public static class TextValidator
 
         int openQ = CountOccurrences(editedText, "<?");
         int closeQ = CountOccurrences(editedText, "?>");
-        bool unbalancedBrackets = editedText.Count(c => c == '<') != editedText.Count(c => c == '>') || openQ != closeQ;
+        bool origAngleDiff = CountChar(origText, '<') != CountChar(origText, '>');
+        bool editedAngleDiff = CountChar(editedText, '<') != CountChar(editedText, '>');
+        bool unbalancedBrackets = openQ != closeQ || (editedAngleDiff && !origAngleDiff);
         if (unbalancedBrackets)
         {
             issues.Add(new ValidationIssue(
@@ -114,8 +120,8 @@ public static class TextValidator
                 Localization.GetUi(uiLang, "TagBracketWarn")));
         }
 
-        int openFonts = FontOpenRegex.Matches(editedText).Count;
-        int closeFonts = FontCloseRegex.Matches(editedText).Count;
+        int openFonts = FontOpenRegex().Matches(editedText).Count;
+        int closeFonts = FontCloseRegex().Matches(editedText).Count;
         if (openFonts != closeFonts)
         {
             issues.Add(new ValidationIssue(
@@ -127,6 +133,16 @@ public static class TextValidator
         return new ValidationReport(issues);
     }
 
+    private static int CountChar(string s, char ch)
+    {
+        int c = 0;
+        foreach (char x in s)
+        {
+            if (x == ch) c++;
+        }
+        return c;
+    }
+
     private static List<PrintfSpec> ExtractPrintfSpecs(string text)
     {
         var specs = new List<PrintfSpec>();
@@ -134,18 +150,28 @@ public static class TextValidator
             return specs;
 
         string scrubbed = text.Replace("%null%", "", StringComparison.OrdinalIgnoreCase);
-        foreach (Match m in PrintfRegex.Matches(scrubbed))
+        foreach (Match m in PrintfRegex().Matches(scrubbed))
         {
             string raw = m.Value;
             if (raw == "%%")
                 continue;
 
+            int starCount = 0;
+            for (int i = 1; i < raw.Length - 1; i++)
+            {
+                if (raw[i] == '*')
+                    starCount++;
+            }
+            for (int s = 0; s < starCount; s++)
+                specs.Add(new PrintfSpec(raw, "d"));
+
             char conv = raw[^1];
             string cls = conv switch
             {
                 's' or 'S' => "s",
-                'c' => "c",
+                'c' or 'C' => "c",
                 'p' => "p",
+                'n' => "n",
                 'f' or 'F' or 'e' or 'E' or 'g' or 'G' or 'a' or 'A' => "f",
                 _ => "d",
             };

@@ -1,10 +1,42 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace ERTextEditor.Core;
 
 public sealed unsafe class OodleNative : IDisposable
 {
-    private nint _handle;
+    private sealed class SafeLibraryHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public SafeLibraryHandle(nint handle) : base(ownsHandle: true)
+        {
+            SetHandle(handle);
+        }
+
+        protected override bool ReleaseHandle()
+        {
+            NativeLibrary.Free(handle);
+            return true;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct OodleCompressOptions
+    {
+        public int Unused0;
+        public int MinMatchLen;
+        public int SeekChunkReset;
+        public int SeekChunkLen;
+        public int Profile;
+        public int DictionarySize;
+        public int SpaceSpeedTradeoffBytes;
+        public int MaxHuffmansPerChunk;
+        public int SendQuantumCRCs;
+        public int MaxLocalDictionarySize;
+        public int MakeLongRangeMatcher;
+        public int MatchTableSizeLog2;
+        public int Jobify;
+        public int Reserved13;
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate long OodleDecompressDelegate(
@@ -30,7 +62,7 @@ public sealed unsafe class OodleNative : IDisposable
         long rawLen,
         byte* compBuf,
         int level,
-        nint opts,
+        OodleCompressOptions* opts,
         nint dictBase,
         nint lrm,
         nint scratch,
@@ -40,8 +72,9 @@ public sealed unsafe class OodleNative : IDisposable
     private delegate long OodleGetBufferSizeDelegate(long rawSize);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate uint* OodleGetDefaultOptionsDelegate(int compressor, int level);
+    private delegate OodleCompressOptions* OodleGetDefaultOptionsDelegate(int compressor, int level);
 
+    private readonly SafeLibraryHandle _libraryHandle;
     private readonly OodleDecompressDelegate _decompress;
     private readonly OodleCompressDelegate? _compress;
     private readonly OodleGetBufferSizeDelegate? _getBufSize;
@@ -52,7 +85,7 @@ public sealed unsafe class OodleNative : IDisposable
 
     private OodleNative(nint handle, string dllPath)
     {
-        _handle = handle;
+        _libraryHandle = new SafeLibraryHandle(handle);
         DllPath = dllPath;
 
         if (!NativeLibrary.TryGetExport(handle, "OodleLZ_Decompress", out nint decPtr))
@@ -88,54 +121,83 @@ public sealed unsafe class OodleNative : IDisposable
 
     public byte[] Decompress(ReadOnlySpan<byte> src, int uncompressedSize)
     {
-        byte[] dst = new byte[uncompressedSize];
-        fixed (byte* pSrc = src)
-        fixed (byte* pDst = dst)
+        if (uncompressedSize < 0)
+            throw new ArgumentOutOfRangeException(nameof(uncompressedSize), "Uncompressed size cannot be negative.");
+        if (uncompressedSize == 0)
+            return Array.Empty<byte>();
+        if (src.IsEmpty)
+            throw new InvalidDataException("Compressed Oodle buffer is empty.");
+
+        bool addedRef = false;
+        try
         {
-            long got = _decompress(pSrc, src.Length, pDst, uncompressedSize, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3);
-            if (got != uncompressedSize)
-                throw new InvalidDataException($"OodleLZ_Decompress returned {got}, expected {uncompressedSize}.");
+            _libraryHandle.DangerousAddRef(ref addedRef);
+            byte[] dst = new byte[uncompressedSize];
+            fixed (byte* pSrc = src)
+            fixed (byte* pDst = dst)
+            {
+                long got = _decompress(pSrc, src.Length, pDst, uncompressedSize, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3);
+                if (got != uncompressedSize)
+                    throw new InvalidDataException($"OodleLZ_Decompress returned {got}, expected {uncompressedSize}.");
+            }
+            return dst;
         }
-        return dst;
+        finally
+        {
+            if (addedRef)
+                _libraryHandle.DangerousRelease();
+        }
     }
 
     public byte[] CompressKraken(ReadOnlySpan<byte> raw, int level = 6)
     {
         if (_compress is null || _getBufSize is null || _getDefaultOptions is null)
             throw new NotSupportedException("Loaded oo2core DLL does not export OodleLZ_Compress.");
+        if (raw.IsEmpty)
+            throw new ArgumentException("Input buffer cannot be empty.", nameof(raw));
 
-        long maxNeeded = _getBufSize(raw.Length);
-        if (maxNeeded <= 0)
-            maxNeeded = raw.Length + 65536;
-
-        uint* defOpts = _getDefaultOptions(8, level);
-        uint* opts = stackalloc uint[14];
-        for (int i = 0; i < 14; i++)
-            opts[i] = defOpts[i];
-        // Elden Ring's DCX_KRAK decoder requires independent 256 KB seek chunks (seekChunkReset = 1).
-        opts[2] = 1;
-
-        byte[] buf = new byte[maxNeeded];
-        long compLen;
-        fixed (byte* pRaw = raw)
-        fixed (byte* pBuf = buf)
+        bool addedRef = false;
+        try
         {
-            // Compressor 8 = Kraken, Level 6 = Optimal2
-            compLen = _compress(8, pRaw, raw.Length, pBuf, level, (nint)opts, 0, 0, 0, 0);
+            _libraryHandle.DangerousAddRef(ref addedRef);
+
+            long maxNeeded = _getBufSize(raw.Length);
+            if (maxNeeded <= 0)
+                maxNeeded = (long)raw.Length + 65536;
+            if (maxNeeded > Array.MaxLength)
+                throw new InvalidDataException($"Oodle buffer requirement ({maxNeeded}) exceeds maximum array size.");
+
+            OodleCompressOptions* defOpts = _getDefaultOptions(8, level);
+            if (defOpts is null)
+                throw new InvalidOperationException("OodleLZ_CompressOptions_GetDefault returned null.");
+
+            OodleCompressOptions opts = *defOpts;
+            // Elden Ring's DCX_KRAK decoder requires independent 256 KB seek chunks (seekChunkReset = 1).
+            opts.SeekChunkReset = 1;
+
+            byte[] buf = new byte[(int)maxNeeded];
+            long compLen;
+            fixed (byte* pRaw = raw)
+            fixed (byte* pBuf = buf)
+            {
+                // Compressor 8 = Kraken, Level 6 = Optimal2
+                compLen = _compress(8, pRaw, raw.Length, pBuf, level, &opts, 0, 0, 0, 0);
+            }
+
+            if (compLen <= 0 || compLen > buf.Length || compLen > int.MaxValue)
+                throw new InvalidDataException($"OodleLZ_Compress failed (returned {compLen}).");
+
+            return buf.AsSpan(0, (int)compLen).ToArray();
         }
-
-        if (compLen <= 0 || compLen > buf.Length)
-            throw new InvalidDataException($"OodleLZ_Compress failed (returned {compLen}).");
-
-        return buf.AsSpan(0, (int)compLen).ToArray();
+        finally
+        {
+            if (addedRef)
+                _libraryHandle.DangerousRelease();
+        }
     }
 
     public void Dispose()
     {
-        if (_handle != 0)
-        {
-            NativeLibrary.Free(_handle);
-            _handle = 0;
-        }
+        _libraryHandle.Dispose();
     }
 }

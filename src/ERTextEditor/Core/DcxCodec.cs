@@ -8,6 +8,34 @@ namespace ERTextEditor.Core;
 
 public static class DcxCodec
 {
+    private const int MaxDecompressedSize = 512 * 1024 * 1024;
+
+    public static string PeekAlgorithm(byte[] raw)
+    {
+        if (raw.Length >= 4 &&
+            raw[0] == (byte)'B' &&
+            raw[1] == (byte)'N' &&
+            raw[2] == (byte)'D' &&
+            raw[3] == (byte)'4')
+        {
+            return "NONE";
+        }
+
+        if (raw.Length < 76 ||
+            raw[0] != (byte)'D' ||
+            raw[1] != (byte)'C' ||
+            raw[2] != (byte)'X' ||
+            raw[3] != 0)
+        {
+            return "UNKNOWN";
+        }
+
+        int dcpPos = IndexOfTag(raw, "DCP\0"u8);
+        if (dcpPos < 0 || dcpPos + 8 > raw.Length)
+            return "UNKNOWN";
+        return Encoding.ASCII.GetString(raw, dcpPos + 4, 4);
+    }
+
     public static byte[] Decompress(byte[] raw, OodleNative? oodle, out string algo)
     {
         if (raw.Length >= 4 &&
@@ -32,18 +60,24 @@ public static class DcxCodec
         int dcsPos = IndexOfTag(raw, "DCS\0"u8);
         int dcpPos = IndexOfTag(raw, "DCP\0"u8);
         int dcaPos = IndexOfTag(raw, "DCA\0"u8);
-        if (dcsPos < 0 || dcpPos < 0 || dcaPos < 0)
-            throw new InvalidDataException("Malformed DCX header (missing DCS/DCP/DCA).");
+        if (dcsPos < 0 || dcpPos < 0 || dcaPos < 0 ||
+            dcsPos + 12 > raw.Length || dcpPos + 8 > raw.Length || dcaPos + 8 > raw.Length)
+        {
+            throw new InvalidDataException("Malformed DCX header (missing or truncated DCS/DCP/DCA).");
+        }
 
         int uncompSize = BinaryPrimitives.ReadInt32BigEndian(raw.AsSpan(dcsPos + 4, 4));
         int compSize = BinaryPrimitives.ReadInt32BigEndian(raw.AsSpan(dcsPos + 8, 4));
         algo = Encoding.ASCII.GetString(raw, dcpPos + 4, 4);
 
         int dcaHeaderOffset = BinaryPrimitives.ReadInt32BigEndian(raw.AsSpan(dcaPos + 4, 4));
-        int payloadStart = dcaPos + dcaHeaderOffset;
-        if (payloadStart + compSize > raw.Length)
-            throw new InvalidDataException("DCX compressed payload extends beyond file end.");
+        long payloadStartLong = (long)dcaPos + dcaHeaderOffset;
+        if (uncompSize < 0 || uncompSize > MaxDecompressedSize)
+            throw new InvalidDataException($"Invalid DCX uncompressed size: {uncompSize}.");
+        if (compSize < 0 || dcaHeaderOffset < 0 || payloadStartLong < 0 || payloadStartLong > raw.Length || compSize > raw.Length - payloadStartLong)
+            throw new InvalidDataException("DCX compressed payload bounds are invalid.");
 
+        int payloadStart = (int)payloadStartLong;
         ReadOnlySpan<byte> src = raw.AsSpan(payloadStart, compSize);
 
         byte[] result;

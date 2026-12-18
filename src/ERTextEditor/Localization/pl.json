@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "Przełącz",
     "ProfileDeleteConfirm": "Trwale usunąć profil \"{0}\" i wszystkie jego zapisane zmiany?",
     "ProfileNameInvalid": "Wprowadź niepustą i unikalną nazwę profilu.",
-    "MenuUiLang": "Język interfejsu"
+    "MenuUiLang": "Język interfejsu",
+    "NpcFilterAll": "Wszyscy NPC ({0})",
+    "NpcLinesBtn": "Wszystkie kwestie ({0})",
+    "NpcNameBtn": "Imię NPC",
+    "NpcClearFilter": "✕ Resetuj NPC",
+    "NpcUnknownGroup": "Inne / Nieznane"
   },
   "fmg": {
     "WeaponName.fmg": "Broń — Nazwy",
@@ -214,6 +219,8 @@
     "Info": "Info",
     "Info2": "Info 2",
     "Description": "Opis",
-    "Dialog": "Dialog"
+    "Dialog": "Dialog",
+    "TalkMain": "Główny dialog",
+    "TalkFemaleAlt": "Wersja żeńska"
   }
 }

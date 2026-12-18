@@ -940,11 +940,11 @@ public static class RegulationReader
 
             if (rid64 < int.MinValue || rid64 > int.MaxValue)
                 continue;
-            if (roff + (ulong)stride > (ulong)blob.Length)
+            if (roff > (ulong)blob.Length || (ulong)stride > (ulong)blob.Length - roff)
                 continue;
 
             string rname = "";
-            if (readRowNames && noff < (ulong)blob.Length)
+            if (readRowNames && noff >= (ulong)strOff && noff < (ulong)blob.Length)
                 rname = ReadParamRowName(blob, (int)noff, unicodeNames);
 
             byte[] rowData = blob.AsSpan((int)roff, stride).ToArray();

@@ -38,7 +38,7 @@ public sealed class DiffReviewDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         BuildLayout();
@@ -79,7 +79,7 @@ public sealed class DiffReviewDialog : Form
         _diffBox.BackColor = DarkTheme.BgInput;
         _diffBox.ForeColor = DarkTheme.FgText;
         _diffBox.BorderStyle = BorderStyle.FixedSingle;
-        _diffBox.Font = new Font("Consolas", 9.5f);
+        _diffBox.Font = DarkTheme.FontMonoDialog;
         _diffBox.Margin = new Padding(0, 8, 0, 0);
 
         var btnPanel = new FlowLayoutPanel

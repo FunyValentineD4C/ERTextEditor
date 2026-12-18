@@ -3,10 +3,13 @@ using Microsoft.Win32;
 
 namespace ERTextEditor.Core;
 
-public static class GameLocator
+public static partial class GameLocator
 {
-    private static readonly Regex VdfPathRegex = new("\"path\"\\s+\"([^\"]+)\"", RegexOptions.Compiled);
-    private static readonly Regex BatExeRegex = new("--exe\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex("\"path\"\\s+\"([^\"]+)\"")]
+    private static partial Regex VdfPathRegex();
+
+    [GeneratedRegex("--exe\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex BatExeRegex();
 
     public static string? FindGameDirectory(string? configuredDir = null)
     {
@@ -81,7 +84,7 @@ public static class GameLocator
                     continue;
                 }
 
-                Match m = BatExeRegex.Match(content);
+                Match m = BatExeRegex().Match(content);
                 if (m.Success)
                 {
                     string? exeDir = Path.GetDirectoryName(m.Groups[1].Value);
@@ -110,7 +113,7 @@ public static class GameLocator
                 continue;
             }
 
-            foreach (Match m in VdfPathRegex.Matches(text))
+            foreach (Match m in VdfPathRegex().Matches(text))
             {
                 string lib = m.Groups[1].Value.Replace("\\\\", "\\");
                 yield return Path.Combine(lib, "steamapps", "common", "ELDEN RING", "Game");

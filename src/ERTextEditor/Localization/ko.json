@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "전환",
     "ProfileDeleteConfirm": "프로필 \"{0}\"과(와) 저장된 모든 수정 사항을 영구적으로 삭제할까요?",
     "ProfileNameInvalid": "비어 있지 않고 중복되지 않는 프로필 이름을 입력하세요.",
-    "MenuUiLang": "인터페이스 언어"
+    "MenuUiLang": "인터페이스 언어",
+    "NpcFilterAll": "모든 NPC ({0})",
+    "NpcLinesBtn": "NPC 대사 전체 ({0})",
+    "NpcNameBtn": "NPC 이름",
+    "NpcClearFilter": "✕ NPC 초기화",
+    "NpcUnknownGroup": "기타 / 알 수 없음"
   },
   "fmg": {
     "WeaponName.fmg": "무기 — 이름",
@@ -214,6 +219,8 @@
     "Info": "정보",
     "Info2": "정보 2",
     "Description": "설명",
-    "Dialog": "대화"
+    "Dialog": "대화",
+    "TalkMain": "기본 대사",
+    "TalkFemaleAlt": "여성 캐릭터 대사"
   }
 }

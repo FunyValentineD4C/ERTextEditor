@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "التبديل إلى المحدد",
     "ProfileDeleteConfirm": "هل تريد حذف الملف الشخصي \"{0}\" وجميع تعديلاته نهائياً؟",
     "ProfileNameInvalid": "أدخل اسماً غير فارغ وفريداً للملف الشخصي.",
-    "MenuUiLang": "لغة الواجهة"
+    "MenuUiLang": "لغة الواجهة",
+    "NpcFilterAll": "كل الشخصيات ({0})",
+    "NpcLinesBtn": "كل حوارات الشخصية ({0})",
+    "NpcNameBtn": "اسم الشخصية",
+    "NpcClearFilter": "✕ إعادة تعيين",
+    "NpcUnknownGroup": "أخرى / غير معروف"
   },
   "fmg": {
     "WeaponName.fmg": "الأسلحة — الأسماء",
@@ -214,6 +219,8 @@
     "Info": "معلومات",
     "Info2": "معلومات 2",
     "Description": "الوصف",
-    "Dialog": "حوار"
+    "Dialog": "حوار",
+    "TalkMain": "الحوار الرئيسي",
+    "TalkFemaleAlt": "نسخة (شخصية أنثى)"
   }
 }

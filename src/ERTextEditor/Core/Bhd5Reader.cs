@@ -64,6 +64,8 @@ public sealed class Bhd5Reader
 
         int bucketCount = BinaryPrimitives.ReadInt32LittleEndian(decrypted.AsSpan(0x10, 4));
         int bucketsOffset = BinaryPrimitives.ReadInt32LittleEndian(decrypted.AsSpan(0x14, 4));
+        if (bucketCount < 0 || bucketsOffset < 0 || bucketsOffset > decrypted.Length || (long)bucketCount * 8 > decrypted.Length - bucketsOffset)
+            throw new InvalidDataException("Invalid BHD5 bucket table bounds.");
 
         var entries = new Dictionary<ulong, BhdEntry>(capacity: 8192);
         for (int bi = 0; bi < bucketCount; bi++)
@@ -71,6 +73,9 @@ public sealed class Bhd5Reader
             int bPos = bucketsOffset + bi * 8;
             int count = BinaryPrimitives.ReadInt32LittleEndian(decrypted.AsSpan(bPos, 4));
             int offset = BinaryPrimitives.ReadInt32LittleEndian(decrypted.AsSpan(bPos + 4, 4));
+            if (count < 0 || offset < 0 || offset > decrypted.Length || (long)count * 40 > decrypted.Length - offset)
+                throw new InvalidDataException($"Invalid BHD5 entry table bounds in bucket {bi}.");
+
             for (int ei = 0; ei < count; ei++)
             {
                 int ePos = offset + ei * 40;
@@ -114,6 +119,9 @@ public sealed class Bhd5Reader
             return false;
         }
 
+        if (entry.FileOffset < 0 || entry.PaddedSize > Array.MaxLength)
+            throw new InvalidDataException($"Invalid BHD5 entry bounds for '{virtualPath}'.");
+
         byte[] buf = new byte[entry.PaddedSize];
         using (var fs = new FileStream(_bdtPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
@@ -121,32 +129,36 @@ public sealed class Bhd5Reader
             fs.ReadExactly(buf, 0, buf.Length);
         }
 
-        if (entry.AesKeyOffset > 0 && entry.AesKeyOffset + 20 <= _decryptedBhd.Length)
+        if (entry.AesKeyOffset > 0 && entry.AesKeyOffset <= _decryptedBhd.Length - 20)
         {
             int pos = (int)entry.AesKeyOffset;
             byte[] key = _decryptedBhd.AsSpan(pos, 16).ToArray();
             int rangeCount = BinaryPrimitives.ReadInt32LittleEndian(_decryptedBhd.AsSpan(pos + 16, 4));
 
-            using var aes = Aes.Create();
-            aes.Key = key;
-            aes.Mode = CipherMode.ECB;
-            aes.Padding = PaddingMode.None;
-            using ICryptoTransform decryptor = aes.CreateDecryptor();
-
-            for (int r = 0; r < rangeCount; r++)
+            if (rangeCount > 0)
             {
-                int rPos = pos + 20 + r * 16;
-                if (rPos + 16 > _decryptedBhd.Length)
-                    break;
+                using var aes = Aes.Create();
+                aes.Key = key;
+                aes.Mode = CipherMode.ECB;
+                aes.Padding = PaddingMode.None;
+                using ICryptoTransform decryptor = aes.CreateDecryptor();
 
-                long start = BinaryPrimitives.ReadInt64LittleEndian(_decryptedBhd.AsSpan(rPos, 8));
-                long end = BinaryPrimitives.ReadInt64LittleEndian(_decryptedBhd.AsSpan(rPos + 8, 8));
-                if (start < 0) start = 0;
-                if (end > buf.Length) end = buf.Length;
-                int len = (int)((end - start) & ~0xFL);
-                if (len > 0)
+                for (int r = 0; r < rangeCount; r++)
                 {
-                    decryptor.TransformBlock(buf, (int)start, len, buf, (int)start);
+                    long rPosLong = (long)pos + 20 + (long)r * 16;
+                    if (rPosLong < 0 || rPosLong > _decryptedBhd.Length - 16)
+                        break;
+
+                    int rPos = (int)rPosLong;
+                    long start = BinaryPrimitives.ReadInt64LittleEndian(_decryptedBhd.AsSpan(rPos, 8));
+                    long end = BinaryPrimitives.ReadInt64LittleEndian(_decryptedBhd.AsSpan(rPos + 8, 8));
+                    if (start < 0) start = 0;
+                    if (end > buf.Length) end = buf.Length;
+                    int len = (int)((end - start) & ~0xFL);
+                    if (len > 0)
+                    {
+                        decryptor.TransformBlock(buf, (int)start, len, buf, (int)start);
+                    }
                 }
             }
         }

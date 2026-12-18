@@ -8,6 +8,7 @@ Works directly with **Vanilla Elden Ring** (`Data0.bhd` / `Data0.bdt`) without n
 
 - **Ocean Solitude × Chromatic Prism UI/UX:** Unified atmospheric header bar, dark custom controls/tables/scrollbars, zero duplicate toolbar controls, and a responsive 2-pane workspace.
 - **Direct Vanilla Archive Reading:** Automatically locates your Steam `ELDEN RING\Game` folder and reads `.msgbnd.dcx` directly from `Data0.bhd` / `Data0.bdt`.
+- **Automatic NPC Dialogue Speaker Linking:** Maps `TalkMsg` and `TalkMsg_FemalePC_Alt` lines across Base Game, Shadow of the Erdtree DLC, and mod `NpcName` tables, letting you search by character name, filter by speaker, and jump between an NPC's lines.
 - **Multi-Mod 3-Way Merge & Seamless Co-op:** Layer multiple mod folders (`;`-separated such as Elden Ring Reforged + addons), track merge conflicts, and edit Seamless Co-op `locale/*.json` files with automatic `.orig` backups.
 - **Profiles (`File -> Manage Profiles...`):** Multiple isolated edit profiles (clean or cloned across all languages) with automatic non-destructive migration of v1.3.0 `overrides_*.json` files into `Default`.
 - **All 15 Game Languages + 15 UI Languages:** Edit any Elden Ring text language (`engus`, `rusru`, `zhocn`, `zhotw`, `jpnjp`, `deude`, `frafr`, `itait`, `korkr`, `polpl`, `porbr`, `spaar`, `spaes`, `thath`, `araae`) with instant UI switching in `Tools -> Interface Language`.
@@ -52,6 +53,7 @@ GitHub Actions automatically builds and attaches `ERTextEditor-win-x64.zip` on t
 Универсальный редактор текста для **Elden Ring** на всех 15 языках игры:
 - Обновлённый тёмный интерфейс (**Ocean Solitude × Chromatic Prism**) без дублей на панели: профили (`+` и `Файл -> Управление профилями...`), язык игры и сборка всегда под рукой, язык интерфейса — в `Инструменты -> Язык интерфейса`.
 - Работает напрямую с чистой игрой (`Data0.bhd` / `Data0.bdt`, без распаковки UXM), поверх нескольких модов через `;` (например, **Elden Ring Reforged** + аддоны) с трекингом конфликтов, а также с файлами `locale/*.json` для **Seamless Co-op**.
+- Автоматическая привязка реплик NPC (`TalkMsg` / `TalkMsg_FemalePC_Alt`) к персонажам по базе, DLC и модам: поиск всех реплик по имени NPC, колонка говорящего, фильтр по персонажу и быстрая навигация по его диалогам.
 - Содержит Undo/Redo, массовый поиск и замену (`Ctrl+H`), просмотр Diff (`Ctrl+D`), добавление/удаление ID (`Ctrl+N`), язык-ориентир, инспектор `regulation.bin`, импорт/экспорт (JSON/CSV/XML), проверку форматных тегов (`%s`/`%d`/`{}`/`<font>`) и сбор лог-отчёта в 1 клик.
 - Ваши правки хранятся отдельно по профилям (с автоматическим переносом старых файлов `overrides_*.json` из v1.3.0 в профиль `Default`) — при обновлении игры достаточно нажать **Собрать мод**.
 - На выходе собирает `DCX_KRAK` через ваш локальный `oo2core_6_win64.dll` (полная совместимость с ModEngine 2/3 и модом Upgrader).

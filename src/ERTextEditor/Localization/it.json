@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "Attiva profilo",
     "ProfileDeleteConfirm": "Eliminare definitivamente il profilo \"{0}\" e tutte le modifiche salvate?",
     "ProfileNameInvalid": "Inserisci un nome profilo univoco e non vuoto.",
-    "MenuUiLang": "Lingua dell'interfaccia"
+    "MenuUiLang": "Lingua dell'interfaccia",
+    "NpcFilterAll": "Tutti i PNG ({0})",
+    "NpcLinesBtn": "Tutte le battute ({0})",
+    "NpcNameBtn": "Nome PNG",
+    "NpcClearFilter": "✕ Reimposta PNG",
+    "NpcUnknownGroup": "Altri / Sconosciuto"
   },
   "fmg": {
     "WeaponName.fmg": "Armi — Nomi",
@@ -214,6 +219,8 @@
     "Info": "Info",
     "Info2": "Info 2",
     "Description": "Descrizione",
-    "Dialog": "Dialogo"
+    "Dialog": "Dialogo",
+    "TalkMain": "Dialogo principale",
+    "TalkFemaleAlt": "PG femminile (Alt)"
   }
 }

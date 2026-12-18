@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "Alternar para este",
     "ProfileDeleteConfirm": "Excluir permanentemente o perfil \"{0}\" e todas as suas edições?",
     "ProfileNameInvalid": "Digite um nome de perfil único e não vazio.",
-    "MenuUiLang": "Idioma da interface"
+    "MenuUiLang": "Idioma da interface",
+    "NpcFilterAll": "Todos os NPCs ({0})",
+    "NpcLinesBtn": "Todas as falas ({0})",
+    "NpcNameBtn": "Nome do NPC",
+    "NpcClearFilter": "✕ Limpar NPC",
+    "NpcUnknownGroup": "Outros / Desconhecido"
   },
   "fmg": {
     "WeaponName.fmg": "Armas — Nomes",
@@ -214,6 +219,8 @@
     "Info": "Info",
     "Info2": "Info 2",
     "Description": "Descrição",
-    "Dialog": "Diálogo"
+    "Dialog": "Diálogo",
+    "TalkMain": "Diálogo principal",
+    "TalkFemaleAlt": "Pers. fem. (Alt)"
   }
 }

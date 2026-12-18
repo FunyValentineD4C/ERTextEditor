@@ -39,7 +39,7 @@ public sealed class AddEntryDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         BuildLayout(defaultArchive, defaultFmgName, defaultIdKey, defaultText);

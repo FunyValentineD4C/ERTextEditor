@@ -58,10 +58,22 @@ public static class Bnd4Fmg
             NameOffsetPos = HasNames ? nextPos : -1;
             if (HasNames) nextPos += 4;
 
-            if (HeaderSize < 0x40 || EntryHeaderSize < nextPos || DataStart < HeaderSize + FileCount * EntryHeaderSize || DataStart > bnd.Length)
+            if (FileCount < 0 ||
+                HeaderSize < 0x40 ||
+                EntryHeaderSize < 24 ||
+                EntryHeaderSize > int.MaxValue ||
+                (long)FileCount > (bnd.Length - HeaderSize) / EntryHeaderSize ||
+                EntryHeaderSize < nextPos ||
+                DataStart < HeaderSize + FileCount * EntryHeaderSize ||
+                DataStart > bnd.Length)
             {
                 // Fallback to standard Elden Ring BND4 entry layout (36 bytes) if non-standard header flags were set
-                if (EntryHeaderSize >= 36 && HeaderSize >= 0x40 && DataStart >= HeaderSize + FileCount * EntryHeaderSize && DataStart <= bnd.Length)
+                if (FileCount >= 0 &&
+                    EntryHeaderSize >= 36 &&
+                    HeaderSize >= 0x40 &&
+                    (long)FileCount <= (bnd.Length - HeaderSize) / EntryHeaderSize &&
+                    DataStart >= HeaderSize + FileCount * EntryHeaderSize &&
+                    DataStart <= bnd.Length)
                 {
                     HasIds = true;
                     HasNames = true;
@@ -146,7 +158,7 @@ public static class Bnd4Fmg
             fmgNamesInOrder.Add(fname);
             byte[] fmgBytes = UnwrapInnerDcxIfNeeded(blob, oodle, out _);
             var parsed = ParseFmg(fmgBytes);
-            if (parsed.Count > 0)
+            if (parsed.Count > 0 || fname.EndsWith(".fmg", StringComparison.OrdinalIgnoreCase))
             {
                 result[fname] = parsed;
             }
@@ -168,7 +180,7 @@ public static class Bnd4Fmg
             var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
             if (fileNameFilter is not null && !fileNameFilter.Contains(fname))
                 continue;
-            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+            if (dataOffset < 0 || compSize < 0 || compSize > int.MaxValue || dataOffset > bnd.Length || compSize > bnd.Length - dataOffset)
                 throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
 
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
@@ -203,21 +215,22 @@ public static class Bnd4Fmg
 
         for (int i = 0; i < rangeCount; i++)
         {
-            int rPos = minHeader + i * rangeSize;
-            if (rPos + 12 > data.Length)
+            long rPosLong = (long)minHeader + (long)i * rangeSize;
+            if (rPosLong + 12 > data.Length)
                 break;
 
+            int rPos = (int)rPosLong;
             int idx = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos, 4));
             int firstId = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos + 4, 4));
             int lastId = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(rPos + 8, 4));
             if (idx < 0 || lastId < firstId)
                 continue;
 
-            int count = lastId - firstId + 1;
-            for (int j = 0; j < count; j++)
+            long count = (long)lastId - firstId + 1;
+            for (long j = 0; j < count; j++)
             {
-                long offPosLong = strOffTable + (long)(idx + j) * offSize;
-                if (offPosLong < 0 || offPosLong + offSize > data.Length)
+                long offPosLong = strOffTable + ((long)idx + j) * offSize;
+                if (offPosLong < 0 || offPosLong > data.Length - offSize)
                     break;
 
                 int offPos = (int)offPosLong;
@@ -225,7 +238,7 @@ public static class Bnd4Fmg
                     ? BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offPos, 4))
                     : BinaryPrimitives.ReadInt64LittleEndian(data.Slice(offPos, 8));
 
-                if (soff <= 0 || soff + 1 >= data.Length)
+                if (soff <= 0 || soff >= data.Length - 1)
                     continue;
 
                 int start = (int)soff;
@@ -235,7 +248,7 @@ public static class Bnd4Fmg
                     p += 2;
                 }
                 string text = Encoding.Unicode.GetString(data.Slice(start, p - start));
-                result[firstId + j] = text;
+                result[(int)(firstId + j)] = text;
             }
         }
         return result;
@@ -363,7 +376,7 @@ public static class Bnd4Fmg
         for (int i = 0; i < layout.FileCount; i++)
         {
             var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
-            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+            if (dataOffset < 0 || compSize < 0 || compSize > int.MaxValue || dataOffset > bnd.Length || compSize > bnd.Length - dataOffset)
                 throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
 
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
@@ -479,7 +492,7 @@ public static class Bnd4Fmg
         for (int i = 0; i < layout.FileCount; i++)
         {
             var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
-            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+            if (dataOffset < 0 || compSize < 0 || compSize > int.MaxValue || dataOffset > bnd.Length || compSize > bnd.Length - dataOffset)
                 throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
 
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();

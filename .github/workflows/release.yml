@@ -52,7 +52,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: "ERTextEditor ${{ github.ref_name }}"
+          body_path: RELEASE_NOTES.md
           files: |
             dist/ERTextEditor-win-x64.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
+          generate_release_notes: false

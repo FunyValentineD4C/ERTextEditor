@@ -20,6 +20,8 @@ public static class UpdateService
     private const string ZipAssetName = "ERTextEditor-win-x64.zip";
     private const string ShaSumsAssetName = "SHA256SUMS.txt";
     private const string TempDirPrefix = "ERTextEditor_update_";
+    private const long MaxDownloadBytes = 200L * 1024 * 1024;
+    private const long MaxExtractedBytes = 500L * 1024 * 1024;
 
     private static readonly HttpClient Http = CreateClient();
 
@@ -111,27 +113,45 @@ public static class UpdateService
 
         try
         {
+            using var dlCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            dlCts.CancelAfter(TimeSpan.FromMinutes(5));
+            CancellationToken dlCt = dlCts.Token;
+
             progress?.Report(Localization.GetUi(uiLang, "UpdateDownloading"));
-            using (HttpResponseMessage zipResp = await Http.GetAsync(info.ZipDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            using (HttpResponseMessage zipResp = await Http.GetAsync(info.ZipDownloadUrl, HttpCompletionOption.ResponseHeadersRead, dlCt).ConfigureAwait(false))
             {
                 zipResp.EnsureSuccessStatusCode();
-                await using Stream netStream = await zipResp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                if (zipResp.Content.Headers.ContentLength is long contentLen && contentLen > MaxDownloadBytes)
+                    throw new InvalidDataException($"Update package exceeds maximum allowed size ({MaxDownloadBytes:N0} bytes).");
+
+                await using Stream netStream = await zipResp.Content.ReadAsStreamAsync(dlCt).ConfigureAwait(false);
                 await using FileStream fs = new(zipPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                await netStream.CopyToAsync(fs, ct).ConfigureAwait(false);
+                byte[] buf = new byte[81920];
+                long totalRead = 0;
+                int read;
+                while ((read = await netStream.ReadAsync(buf, dlCt).ConfigureAwait(false)) > 0)
+                {
+                    totalRead += read;
+                    if (totalRead > MaxDownloadBytes)
+                        throw new InvalidDataException($"Update package exceeds maximum allowed size ({MaxDownloadBytes:N0} bytes).");
+                    await fs.WriteAsync(buf.AsMemory(0, read), dlCt).ConfigureAwait(false);
+                }
             }
 
             progress?.Report(Localization.GetUi(uiLang, "UpdateExtracting"));
-            if (!string.IsNullOrEmpty(info.Sha256SumsUrl))
+            if (string.IsNullOrWhiteSpace(info.Sha256SumsUrl))
+                throw new InvalidDataException(Localization.GetUi(uiLang, "UpdateVerifyFailed"));
+
+            string sumsText = await Http.GetStringAsync(info.Sha256SumsUrl, dlCt).ConfigureAwait(false);
+            string? expectedHash = ParseExpectedHash(sumsText, ZipAssetName);
+            if (expectedHash is null)
+                throw new InvalidDataException(Localization.GetUi(uiLang, "UpdateVerifyFailed"));
+
+            await using (FileStream fs = File.OpenRead(zipPath))
             {
-                string sumsText = await Http.GetStringAsync(info.Sha256SumsUrl, ct).ConfigureAwait(false);
-                string? expectedHash = ParseExpectedHash(sumsText, ZipAssetName);
-                if (expectedHash is not null)
-                {
-                    await using FileStream fs = File.OpenRead(zipPath);
-                    string actualHash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false));
-                    if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException(Localization.GetUi(uiLang, "UpdateVerifyFailed"));
-                }
+                string actualHash = Convert.ToHexString(await SHA256.HashDataAsync(fs, dlCt).ConfigureAwait(false));
+                if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(Localization.GetUi(uiLang, "UpdateVerifyFailed"));
             }
 
             ExtractZipSafely(zipPath, extractDir);
@@ -164,42 +184,65 @@ public static class UpdateService
     {
         try
         {
-            using Process parent = Process.GetProcessById(parentPid);
-            parent.WaitForExit(15000);
-        }
-        catch
-        {
-            // Parent process already exited
-        }
+            try
+            {
+                using Process parent = Process.GetProcessById(parentPid);
+                if (string.Equals(parent.ProcessName, "ERTextEditor", StringComparison.OrdinalIgnoreCase))
+                    parent.WaitForExit(15000);
+            }
+            catch
+            {
+                // Parent process already exited or PID recycled
+            }
 
-        string sourceDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        Directory.CreateDirectory(targetDir);
+            string sourceDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            Directory.CreateDirectory(targetDir);
 
-        foreach (string srcFile in Directory.GetFiles(sourceDir))
-        {
-            string name = Path.GetFileName(srcFile);
-            if (IsUserDataFile(name))
-                continue;
+            foreach (string srcFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+            {
+                string relPath = Path.GetRelativePath(sourceDir, srcFile);
+                if (IsProtectedUserPath(relPath))
+                    continue;
 
-            string dstFile = Path.Combine(targetDir, name);
-            CopyWithRetry(srcFile, dstFile);
+                string dstFile = Path.Combine(targetDir, relPath);
+                string? dstParent = Path.GetDirectoryName(dstFile);
+                if (!string.IsNullOrEmpty(dstParent))
+                    Directory.CreateDirectory(dstParent);
+                CopyWithRetry(srcFile, dstFile);
+            }
+
+            string tempRoot = Directory.GetParent(sourceDir)?.FullName ?? "";
+            string relaunchExe = Path.Combine(targetDir, "ERTextEditor.exe");
+            var psi = new ProcessStartInfo
+            {
+                FileName = relaunchExe,
+                UseShellExecute = false,
+                WorkingDirectory = targetDir,
+            };
+            if (!string.IsNullOrEmpty(tempRoot))
+            {
+                psi.ArgumentList.Add("--cleanup-update");
+                psi.ArgumentList.Add(tempRoot);
+            }
+            Process.Start(psi);
+            return 0;
         }
-
-        string tempRoot = Directory.GetParent(sourceDir)?.FullName ?? "";
-        string relaunchExe = Path.Combine(targetDir, "ERTextEditor.exe");
-        var psi = new ProcessStartInfo
+        catch (Exception ex)
         {
-            FileName = relaunchExe,
-            UseShellExecute = false,
-            WorkingDirectory = targetDir,
-        };
-        if (!string.IsNullOrEmpty(tempRoot))
-        {
-            psi.ArgumentList.Add("--cleanup-update");
-            psi.ArgumentList.Add(tempRoot);
+            try
+            {
+                DiagnosticLogger.Error("Update", "ApplyUpdateMode failed", ex);
+            }
+            catch
+            {
+            }
+            MessageBox.Show(
+                $"Failed to apply update:\n{ex.Message}",
+                "ERTextEditor Update Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return 1;
         }
-        Process.Start(psi);
-        return 0;
     }
 
     public static void TryCleanupTempUpdate(string? tempDir)
@@ -211,8 +254,9 @@ public static class UpdateService
         {
             string fullTempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string fullCandidate = Path.GetFullPath(tempDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string? parent = Path.GetDirectoryName(fullCandidate);
             string leaf = Path.GetFileName(fullCandidate);
-            if (fullCandidate.StartsWith(fullTempRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(parent, fullTempRoot, StringComparison.OrdinalIgnoreCase) &&
                 leaf.StartsWith(TempDirPrefix, StringComparison.OrdinalIgnoreCase) &&
                 Directory.Exists(fullCandidate))
             {
@@ -247,22 +291,42 @@ public static class UpdateService
             if (line.Length < 64) continue;
             string[] parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2 && string.Equals(parts[1].TrimStart('*'), fileName, StringComparison.OrdinalIgnoreCase))
-                return parts[0].Trim();
+            {
+                string hash = parts[0].Trim();
+                if (hash.Length == 64 && IsHexString(hash))
+                    return hash;
+            }
         }
         return null;
+    }
+
+    private static bool IsHexString(string s)
+    {
+        foreach (char c in s)
+        {
+            if (!Uri.IsHexDigit(c))
+                return false;
+        }
+        return true;
     }
 
     private static void ExtractZipSafely(string zipPath, string destDir)
     {
         Directory.CreateDirectory(destDir);
-        string fullDest = Path.GetFullPath(destDir);
-        if (!fullDest.EndsWith(Path.DirectorySeparatorChar))
-            fullDest += Path.DirectorySeparatorChar;
+        string fullDestTrimmed = Path.GetFullPath(destDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullDest = fullDestTrimmed + Path.DirectorySeparatorChar;
 
+        long totalExtracted = 0;
         using ZipArchive archive = ZipFile.OpenRead(zipPath);
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
             string destPath = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
+            if (string.Equals(destPath, fullDestTrimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(entry.Name))
+                    continue;
+                throw new InvalidDataException("Unsafe zip entry path detected.");
+            }
             if (!destPath.StartsWith(fullDest, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Unsafe zip entry path detected.");
 
@@ -272,20 +336,47 @@ public static class UpdateService
                 continue;
             }
 
+            if (entry.Length > MaxExtractedBytes || totalExtracted > MaxExtractedBytes - Math.Max(0, entry.Length))
+                throw new InvalidDataException("Update archive extracted size exceeds safety limit.");
+
             string? parent = Path.GetDirectoryName(destPath);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
-            entry.ExtractToFile(destPath, overwrite: true);
+
+            using Stream entryStream = entry.Open();
+            using FileStream outFs = new(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            byte[] buf = new byte[81920];
+            int read;
+            while ((read = entryStream.Read(buf, 0, buf.Length)) > 0)
+            {
+                totalExtracted += read;
+                if (totalExtracted > MaxExtractedBytes)
+                    throw new InvalidDataException("Update archive extracted size exceeds safety limit.");
+                outFs.Write(buf, 0, read);
+            }
         }
     }
 
-    private static bool IsUserDataFile(string fileName)
+    private static bool IsProtectedUserPath(string relPath)
     {
+        string norm = relPath.Replace('/', '\\').TrimStart('\\');
+        int slash = norm.IndexOf('\\');
+        string topSeg = slash >= 0 ? norm[..slash] : norm;
+        if (string.Equals(topSeg, "profiles", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(topSeg, "logs", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(topSeg, "build", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string fileName = Path.GetFileName(norm);
         if (string.Equals(fileName, "config.json", StringComparison.OrdinalIgnoreCase))
             return true;
         if (fileName.StartsWith("overrides", StringComparison.OrdinalIgnoreCase) &&
             fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
             return true;
+        }
         return false;
     }
 
@@ -293,18 +384,22 @@ public static class UpdateService
     {
         for (int attempt = 0; attempt < 25; attempt++)
         {
+            string tmpDst = $"{dstFile}.update_{Guid.NewGuid():N}.tmp";
             try
             {
-                File.Copy(srcFile, dstFile, overwrite: true);
+                File.Copy(srcFile, tmpDst, overwrite: true);
+                File.Move(tmpDst, dstFile, overwrite: true);
                 return;
             }
-            catch (IOException) when (attempt < 24)
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 24)
             {
+                try { if (File.Exists(tmpDst)) File.Delete(tmpDst); } catch { }
                 Thread.Sleep(200);
             }
-            catch (UnauthorizedAccessException) when (attempt < 24)
+            catch
             {
-                Thread.Sleep(200);
+                try { if (File.Exists(tmpDst)) File.Delete(tmpDst); } catch { }
+                throw;
             }
         }
     }

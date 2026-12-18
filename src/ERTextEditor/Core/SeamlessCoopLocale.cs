@@ -185,35 +185,44 @@ public static class SeamlessCoopLocale
 
         var refOrder = new List<string>();
         var refEntries = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (File.Exists(englishPath))
+        if (File.Exists(englishPath) && !TryParseLocaleJson(englishPath, refOrder, refEntries) && File.Exists(englishOrigPath))
         {
-            ParseLocaleJson(englishPath, refOrder, refEntries);
+            string fallbackEn = Path.Combine(localeDir, "english.json");
+            if (File.Exists(fallbackEn))
+            {
+                englishPath = fallbackEn;
+                TryParseLocaleJson(fallbackEn, refOrder, refEntries);
+            }
         }
 
-        string sourcePath;
+        string sourcePath = "";
         var baseOrder = new List<string>();
         var baseEntries = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        if (File.Exists(targetOrigPath))
+        bool loadedTarget = false;
+        if (File.Exists(targetOrigPath) && TryParseLocaleJson(targetOrigPath, baseOrder, baseEntries))
         {
             sourcePath = targetOrigPath;
-            ParseLocaleJson(targetOrigPath, baseOrder, baseEntries);
+            loadedTarget = true;
         }
-        else if (File.Exists(targetPath))
+        if (!loadedTarget && File.Exists(targetPath) && TryParseLocaleJson(targetPath, baseOrder, baseEntries))
         {
             sourcePath = targetPath;
-            ParseLocaleJson(targetPath, baseOrder, baseEntries);
+            loadedTarget = true;
         }
-        else if (refEntries.Count > 0)
+        if (!loadedTarget)
         {
-            sourcePath = englishPath;
-            baseOrder.AddRange(refOrder);
-            foreach (var kv in refEntries)
-                baseEntries[kv.Key] = kv.Value;
-        }
-        else
-        {
-            return null;
+            if (refEntries.Count > 0)
+            {
+                sourcePath = englishPath;
+                baseOrder.AddRange(refOrder);
+                foreach (var kv in refEntries)
+                    baseEntries[kv.Key] = kv.Value;
+            }
+            else
+            {
+                return null;
+            }
         }
 
         // Fill any missing keys from English reference so every key can be edited.
@@ -282,7 +291,7 @@ public static class SeamlessCoopLocale
                 foreach (string key in loaded.KeyOrder)
                     baselineOut[key] = loaded.Entries[key];
                 string origJson = JsonSerializer.Serialize(baselineOut, WriteJsonOptions) + Environment.NewLine;
-                File.WriteAllText(destOrigPath, origJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                ModProject.WriteAtomicText(destOrigPath, origJson);
             }
         }
 
@@ -300,9 +309,7 @@ public static class SeamlessCoopLocale
         }
 
         string jsonText = JsonSerializer.Serialize(orderedOut, WriteJsonOptions) + Environment.NewLine;
-        string tmpPath = destPath + ".tmp";
-        File.WriteAllText(tmpPath, jsonText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tmpPath, destPath, overwrite: true);
+        ModProject.WriteAtomicText(destPath, jsonText);
 
         // Immediate round-trip check
         using (var doc = JsonDocument.Parse(File.ReadAllText(destPath), LenientJsonDocOptions))
@@ -320,23 +327,34 @@ public static class SeamlessCoopLocale
         return new BuildArchiveSummary(ArchiveKey, destPath, flatOv.Count, "JSON", "JSON", byteSize, 1);
     }
 
-    private static void ParseLocaleJson(string path, List<string> order, Dictionary<string, string> entries)
+    private static bool TryParseLocaleJson(string path, List<string> order, Dictionary<string, string> entries)
     {
-        string text = File.ReadAllText(path, Encoding.UTF8);
-        using JsonDocument doc = JsonDocument.Parse(text, LenientJsonDocOptions);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            return;
-
-        foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+        try
         {
-            if (prop.Value.ValueKind != JsonValueKind.String)
-                continue;
-            string? val = prop.Value.GetString();
-            if (val is null)
-                continue;
-            if (!entries.ContainsKey(prop.Name))
-                order.Add(prop.Name);
-            entries[prop.Name] = val;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            using JsonDocument doc = JsonDocument.Parse(text, LenientJsonDocOptions);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+
+            foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.String)
+                    continue;
+                string? val = prop.Value.GetString();
+                if (val is null)
+                    continue;
+                if (!entries.ContainsKey(prop.Name))
+                    order.Add(prop.Name);
+                entries[prop.Name] = val;
+            }
+            return entries.Count > 0;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            DiagnosticLogger.Warn("SeamlessCoop", $"Failed to parse Seamless Co-op locale '{path}': {ex.Message}");
+            order.Clear();
+            entries.Clear();
+            return false;
         }
     }
 }

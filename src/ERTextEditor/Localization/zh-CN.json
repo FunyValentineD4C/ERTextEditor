@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "切换到选中项",
     "ProfileDeleteConfirm": "永久删除配置文件“{0}”及其所有已保存的修改？",
     "ProfileNameInvalid": "请输入非空且不重复的配置名称。",
-    "MenuUiLang": "界面语言"
+    "MenuUiLang": "界面语言",
+    "NpcFilterAll": "全部 NPC ({0})",
+    "NpcLinesBtn": "该 NPC 全部台词 ({0})",
+    "NpcNameBtn": "NPC 名称",
+    "NpcClearFilter": "✕ 清除 NPC",
+    "NpcUnknownGroup": "其他 / 未知"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名称",
@@ -214,6 +219,8 @@
     "Info": "简介",
     "Info2": "简介 2",
     "Description": "说明",
-    "Dialog": "对话"
+    "Dialog": "对话",
+    "TalkMain": "主要对话",
+    "TalkFemaleAlt": "女性角色对话"
   }
 }

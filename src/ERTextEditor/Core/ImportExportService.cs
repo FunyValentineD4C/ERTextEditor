@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -7,6 +8,8 @@ namespace ERTextEditor.Core;
 
 public static class ImportExportService
 {
+    private static readonly SearchValues<char> CsvSpecialChars = SearchValues.Create(",\"\n\r");
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -24,7 +27,39 @@ public static class ImportExportService
         var doc = JsonSerializer.Deserialize<OverridesDocument>(File.ReadAllText(path, Encoding.UTF8), JsonOptions);
         if (doc is null)
             throw new InvalidDataException("Empty or invalid JSON overrides file.");
+        doc.Item = NormalizeArchiveDict(doc.Item);
+        doc.Menu = NormalizeArchiveDict(doc.Menu);
+        doc.SeamlessCoop = NormalizeArchiveDict(doc.SeamlessCoop);
+        doc.Deleted = NormalizeDeletedDict(doc.Deleted);
         return doc;
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> NormalizeArchiveDict(
+        Dictionary<string, Dictionary<string, string>>? raw)
+    {
+        var norm = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        if (raw is null) return norm;
+        foreach (var (k, v) in raw)
+            norm[k] = new Dictionary<string, string>(v ?? new(), StringComparer.Ordinal);
+        return norm;
+    }
+
+    private static Dictionary<string, Dictionary<string, List<string>>> NormalizeDeletedDict(
+        Dictionary<string, Dictionary<string, List<string>>>? raw)
+    {
+        var norm = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.OrdinalIgnoreCase);
+        if (raw is null) return norm;
+        foreach (var (arch, fmgMap) in raw)
+        {
+            var inner = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            if (fmgMap is not null)
+            {
+                foreach (var (fn, ids) in fmgMap)
+                    inner[fn] = ids?.Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>();
+            }
+            norm[arch] = inner;
+        }
+        return norm;
     }
 
     public static void ExportCsv(
@@ -53,7 +88,7 @@ public static class ImportExportService
             return result;
 
         int startRow = 0;
-        if (records[0].Count >= 5 &&
+        if (records[0].Count >= 4 &&
             string.Equals(records[0][0].Trim(), "Archive", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(records[0][1].Trim(), "FmgName", StringComparison.OrdinalIgnoreCase))
         {
@@ -90,7 +125,7 @@ public static class ImportExportService
             var entriesElem = new XElement("entries");
             foreach (var (tid, txt) in entries.OrderBy(kv => kv.Key))
             {
-                entriesElem.Add(new XElement("text", new XAttribute("id", tid), txt));
+                entriesElem.Add(new XElement("text", new XAttribute("id", tid), SanitizeXmlText(txt)));
             }
 
             var doc = new XDocument(
@@ -138,10 +173,35 @@ public static class ImportExportService
         return (fmgName, entries);
     }
 
+    private static string SanitizeXmlText(string? txt)
+    {
+        if (string.IsNullOrEmpty(txt))
+            return "";
+        bool hasInvalid = false;
+        foreach (char c in txt)
+        {
+            if (c < 0x20 && c != '\t' && c != '\n' && c != '\r')
+            {
+                hasInvalid = true;
+                break;
+            }
+        }
+        if (!hasInvalid)
+            return txt;
+
+        var sb = new StringBuilder(txt.Length);
+        foreach (char c in txt)
+        {
+            if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r')
+                sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
     private static string EscapeCsv(string? val)
     {
         string s = val ?? "";
-        if (s.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0)
+        if (s.AsSpan().IndexOfAny(CsvSpecialChars) < 0)
             return s;
         return "\"" + s.Replace("\"", "\"\"") + "\"";
     }
@@ -177,7 +237,7 @@ public static class ImportExportService
             }
             else
             {
-                if (c == '"')
+                if (c == '"' && field.Length == 0)
                 {
                     inQuotes = true;
                 }

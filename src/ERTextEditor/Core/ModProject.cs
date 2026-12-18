@@ -158,9 +158,21 @@ public static class ModProject
 
     public static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "config.json");
 
+    public static string SanitizeLangCode(string? lang)
+    {
+        string raw = string.IsNullOrWhiteSpace(lang) ? "engus" : lang.Trim().ToLowerInvariant();
+        var sb = new System.Text.StringBuilder(raw.Length);
+        foreach (char ch in raw)
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch == '_' || ch == '-')
+                sb.Append(ch);
+        }
+        return sb.Length > 0 ? sb.ToString() : "engus";
+    }
+
     public static string GetOverridesPath(string lang, string? profileId = null, string? baseDirOverride = null)
     {
-        string safe = string.IsNullOrWhiteSpace(lang) ? "engus" : lang.Trim().ToLowerInvariant();
+        string safe = SanitizeLangCode(lang);
         string pid = string.IsNullOrWhiteSpace(profileId)
             ? ProfileManager.GetActiveProfile(baseDirOverride).Id
             : profileId;
@@ -219,9 +231,26 @@ public static class ModProject
         if (!File.Exists(path))
             return new OverridesDocument();
 
+        string? json = null;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                json = File.ReadAllText(path);
+                break;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(100);
+            }
+        }
+
+        if (json is null)
+            return new OverridesDocument();
+
         try
         {
-            var doc = JsonSerializer.Deserialize<OverridesDocument>(File.ReadAllText(path), JsonOptions);
+            var doc = JsonSerializer.Deserialize<OverridesDocument>(json, JsonOptions);
             if (doc is not null)
             {
                 doc.Item = NormalizeArchiveDict(doc.Item);
@@ -231,9 +260,15 @@ public static class ModProject
                 return doc;
             }
         }
-        catch
+        catch (JsonException ex)
         {
+            DiagnosticLogger.Error("Overrides", $"Corrupt overrides JSON at '{path}'; preserving backup.", ex);
+            TryBackupCorruptFile(path);
+            return new OverridesDocument();
         }
+
+        DiagnosticLogger.Warn("Overrides", $"Overrides JSON deserialized as null at '{path}'; preserving backup.");
+        TryBackupCorruptFile(path);
         return new OverridesDocument();
     }
 
@@ -302,7 +337,7 @@ public static class ModProject
                 return null;
             }
 
-            DcxCodec.Decompress(vanillaBytes, oodle, out string vAlgo);
+            string vAlgo = DcxCodec.PeekAlgorithm(vanillaBytes);
             DiagnosticLogger.Info("Merge", $"LoadMergedArchive({lang}/{archiveKey}): Vanilla only ({vanillaFileName}, {vAlgo}, fmgs={vanillaFmgs.Count})");
             return new MergedArchive
             {
@@ -325,7 +360,7 @@ public static class ModProject
 
         ModArchiveFile layer0 = modFiles[0];
         byte[] layer0Bytes = File.ReadAllBytes(layer0.FullPath);
-        DcxCodec.Decompress(layer0Bytes, oodle, out string layer0Algo);
+        string layer0Algo = DcxCodec.PeekAlgorithm(layer0Bytes);
         var layer0Fmgs = Bnd4Fmg.LoadArchiveFmgs(layer0Bytes, oodle);
         activeLayers.Add(layer0.ModName);
         DiagnosticLogger.Info("Merge", $"LoadMergedArchive({lang}/{archiveKey}): vanilla={(vanillaFileName ?? "none")}, layer0={layer0.ModName} ({layer0.FileName}, {layer0Bytes.Length:N0}B, {layer0Algo})");
@@ -341,7 +376,7 @@ public static class ModProject
             DiagnosticLogger.Info("Merge", $"Migrating legacy archive {layer0.FileName} (rank {layer0.VersionRank}) onto {vanillaFileName} (rank {vanillaRank}).");
             templateBytes = vanillaBytes;
             outputFileName = vanillaFileName;
-            DcxCodec.Decompress(vanillaBytes, oodle, out templateAlgo);
+            templateAlgo = DcxCodec.PeekAlgorithm(vanillaBytes);
             mergedFmgs = CloneFmgDictionary(vanillaFmgs);
             ApplyDiffLayer(
                 layerName: layer0.ModName,
@@ -423,12 +458,13 @@ public static class ModProject
         LoadedSeamlessLocale? preloadedSeamless = null,
         string? seamlessOutDirOverride = null)
     {
+        string safeLang = SanitizeLangCode(cfg.Language);
         string outRoot = outputDirOverride ?? ResolveOutputDir(cfg);
-        string msgOutDir = Path.Combine(outRoot, "msg", cfg.Language);
+        string msgOutDir = Path.Combine(outRoot, "msg", safeLang);
         Directory.CreateDirectory(msgOutDir);
 
         bool preferKrak = !string.Equals(cfg.Compression, "zstd", StringComparison.OrdinalIgnoreCase);
-        DiagnosticLogger.Info("Build", $"BuildMod start: lang={cfg.Language}, comp={cfg.Compression}, out={outRoot}, edits={overrides.CountAll()}, deleted={overrides.CountDeleted()}");
+        DiagnosticLogger.Info("Build", $"BuildMod start: lang={safeLang}, comp={cfg.Compression}, out={outRoot}, edits={overrides.CountAll()}, deleted={overrides.CountDeleted()}");
         var summaries = new List<BuildArchiveSummary>();
 
         foreach (string archiveKey in new[] { "item", "menu" })
@@ -436,7 +472,7 @@ public static class ModProject
             MergedArchive? merged = null;
             if (preloadedMerged is not null)
                 preloadedMerged.TryGetValue(archiveKey, out merged);
-            merged ??= LoadMergedArchive(cfg, bhd5, oodle, cfg.Language, archiveKey);
+            merged ??= LoadMergedArchive(cfg, bhd5, oodle, safeLang, archiveKey);
             if (merged is null)
                 continue;
 
@@ -485,7 +521,14 @@ public static class ModProject
                 }
             }
 
-            var patchRes = Bnd4Fmg.PatchMsgBnd(merged.TemplateRawBytes, combinedPatch, oodle, preferKrak, fmgDeletions: fmgDeletions);
+            var patchRes = Bnd4Fmg.PatchMsgBnd(merged.TemplateRawBytes, combinedPatch, oodle, preferKrak, ignoreMissingFmgs: true, fmgDeletions: fmgDeletions);
+            var skippedFmgs = combinedPatch.Keys
+                .Concat(fmgDeletions.Keys)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(k => !patchRes.TouchedFmgs.Contains(k, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (skippedFmgs.Count > 0)
+                DiagnosticLogger.Warn("Build", $"Skipped {skippedFmgs.Count} override FMG table(s) not present in {archiveKey} archive: {string.Join(", ", skippedFmgs)}");
             string dstPath = Path.Combine(msgOutDir, merged.OutputFileName);
             WriteAtomicBytes(dstPath, patchRes.OutputBytes);
             DiagnosticLogger.Info("Build", $"Built {archiveKey}: {patchRes.SourceAlgo} -> {patchRes.OutputAlgo}, edits={userEditCount}, bytes={patchRes.OutputBytes.Length:N0}, path={dstPath}");
@@ -533,13 +576,17 @@ public static class ModProject
         if (string.IsNullOrWhiteSpace(modOverlayDir))
             return result;
 
+        var usedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         string[] dirs = modOverlayDir.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (string rawRoot in dirs)
         {
             string modRoot = rawRoot.TrimEnd('\\', '/');
-            string modName = Path.GetFileName(modRoot);
-            if (string.IsNullOrWhiteSpace(modName))
-                modName = modRoot;
+            string baseName = Path.GetFileName(modRoot);
+            if (string.IsNullOrWhiteSpace(baseName))
+                baseName = modRoot;
+            int seen = usedNames.GetValueOrDefault(baseName) + 1;
+            usedNames[baseName] = seen;
+            string modName = seen == 1 ? baseName : $"{baseName} #{seen}";
 
             foreach (string candidateName in new[]
             {
@@ -729,17 +776,47 @@ public static class ModProject
         return norm;
     }
 
-    private static void WriteAtomicText(string path, string content)
+    internal static void WriteAtomicText(string path, string content)
     {
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, content, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tmp, path, overwrite: true);
+        byte[] bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
+        WriteAtomicBytes(path, bytes);
     }
 
-    private static void WriteAtomicBytes(string path, byte[] bytes)
+    internal static void WriteAtomicBytes(string path, byte[] bytes)
     {
-        string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, path, overwrite: true);
+        string? dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(dir))
+            Directory.CreateDirectory(dir);
+
+        string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
+    }
+
+    internal static void TryBackupCorruptFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                string bak = $"{path}.corrupt_{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+                File.Copy(path, bak, overwrite: true);
+            }
+        }
+        catch
+        {
+        }
     }
 }

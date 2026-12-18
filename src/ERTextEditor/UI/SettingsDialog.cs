@@ -29,7 +29,7 @@ public sealed class SettingsDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
-        Font = new Font("Segoe UI", 9.5f);
+        Font = DarkTheme.FontUi;
         DarkTheme.EnableDarkTitleBar(this);
 
         BuildLayout();
@@ -39,7 +39,9 @@ public sealed class SettingsDialog : Form
     {
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(16),
             ColumnCount = 4,
             RowCount = 9,
@@ -133,6 +135,16 @@ public sealed class SettingsDialog : Form
         layout.SetColumnSpan(btnPanel, 4);
 
         Controls.Add(layout);
+        AcceptButton = saveBtn;
+        CancelButton = cancelBtn;
+
+        void AdjustDialogHeight()
+        {
+            int prefH = layout.GetPreferredSize(new Size(ClientSize.Width, 0)).Height;
+            if (prefH > ClientSize.Height)
+                ClientSize = new Size(ClientSize.Width, prefH + 4);
+        }
+        Shown += (_, _) => AdjustDialogHeight();
     }
 
     private void AddPathRow(TableLayoutPanel layout, int row, string labelKey, TextBox box, string auxBtnText, Action auxAction)

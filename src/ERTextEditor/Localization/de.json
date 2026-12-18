@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "Wechseln",
     "ProfileDeleteConfirm": "Profil \"{0}\" und alle gespeicherten Änderungen dauerhaft löschen?",
     "ProfileNameInvalid": "Geben Sie einen eindeutigen, nicht leeren Profilnamen ein.",
-    "MenuUiLang": "Programmsprache"
+    "MenuUiLang": "Programmsprache",
+    "NpcFilterAll": "Alle NPCs ({0})",
+    "NpcLinesBtn": "Alle NPC-Zeilen ({0})",
+    "NpcNameBtn": "NPC-Name",
+    "NpcClearFilter": "✕ NPC zurücksetzen",
+    "NpcUnknownGroup": "Sonstige / Unbekannt"
   },
   "fmg": {
     "WeaponName.fmg": "Waffen — Namen",
@@ -214,6 +219,8 @@
     "Info": "Info",
     "Info2": "Info 2",
     "Description": "Beschreibung",
-    "Dialog": "Dialog"
+    "Dialog": "Dialog",
+    "TalkMain": "Hauptdialog",
+    "TalkFemaleAlt": "Weibl. Char Alt"
   }
 }

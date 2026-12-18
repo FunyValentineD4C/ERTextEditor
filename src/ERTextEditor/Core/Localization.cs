@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -35,7 +36,7 @@ public static class Localization
         "en", "ru", "zh-CN", "zh-TW", "ja", "de", "fr", "it", "ko", "pl", "pt-BR", "es-419", "es", "th", "ar",
     };
 
-    private static readonly Dictionary<string, UiLocaleData> LocaleMap;
+    private static readonly FrozenDictionary<string, UiLocaleData> LocaleMap;
     public static IReadOnlyList<UiLocaleInfo> Locales { get; }
 
     static Localization()
@@ -60,7 +61,7 @@ public static class Localization
             rawMap[data.Code] = data;
         }
 
-        LocaleMap = rawMap;
+        LocaleMap = rawMap.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
         var ordered = new List<UiLocaleInfo>(PreferredOrder.Length);
         foreach (string code in PreferredOrder)

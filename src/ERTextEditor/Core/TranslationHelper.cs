@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ERTextEditor.Core;
 
 public sealed record MissingIdCandidate(string ArchiveKey, string FmgName, int Tid, string EnglishText);
@@ -28,12 +30,39 @@ public static class TranslationHelper
                 if (!dstMerged.Fmgs.TryGetValue(fmgName, out var dstMap))
                     continue;
 
+                var (baseName, _) = TextMetadata.SplitDlcSuffix(fmgName);
+                var siblingMaps = new List<Dictionary<int, string>>(3);
+                foreach (string suffix in new[] { "", "_dlc01", "_dlc02" })
+                {
+                    string sibFmg = TextMetadata.ApplyDlcSuffix(baseName, suffix);
+                    if (!string.Equals(sibFmg, fmgName, StringComparison.OrdinalIgnoreCase) &&
+                        dstMerged.Fmgs.TryGetValue(sibFmg, out var sibMap))
+                    {
+                        siblingMaps.Add(sibMap);
+                    }
+                }
+
                 ovArch.TryGetValue(fmgName, out var ovMap);
                 foreach (var (tid, srcTxt) in srcMap.OrderBy(kv => kv.Key))
                 {
                     if (dstMap.ContainsKey(tid))
                         continue;
-                    if (ovMap is not null && ovMap.ContainsKey(tid.ToString()))
+                    bool inSibling = false;
+                    foreach (var sibMap in siblingMaps)
+                    {
+                        if (sibMap.ContainsKey(tid))
+                        {
+                            inSibling = true;
+                            break;
+                        }
+                    }
+                    if (inSibling)
+                        continue;
+
+                    string idKey = tid.ToString(CultureInfo.InvariantCulture);
+                    if (ovMap is not null && ovMap.ContainsKey(idKey))
+                        continue;
+                    if (targetOverrides.IsDeleted(archiveKey, fmgName, idKey))
                         continue;
                     if (TextMetadata.IsPlaceholderText(srcTxt, tid))
                         continue;
@@ -66,7 +95,7 @@ public static class TranslationHelper
             {
                 foreach (var (tid, txt) in idMap)
                 {
-                    map[(archiveKey, fmgName, tid.ToString())] = txt;
+                    map[(archiveKey, fmgName, tid.ToString(CultureInfo.InvariantCulture))] = txt;
                 }
             }
         }

@@ -158,7 +158,12 @@
     "ProfileSwitchBtn": "Переключиться",
     "ProfileDeleteConfirm": "Удалить профиль «{0}» и все его сохранённые правки безвозвратно?",
     "ProfileNameInvalid": "Введите непустое и уникальное название профиля.",
-    "MenuUiLang": "Язык интерфейса"
+    "MenuUiLang": "Язык интерфейса",
+    "NpcFilterAll": "Все NPC ({0})",
+    "NpcLinesBtn": "Все реплики NPC ({0})",
+    "NpcNameBtn": "Имя NPC",
+    "NpcClearFilter": "✕ Сбросить NPC",
+    "NpcUnknownGroup": "Прочие / Неизвестные"
   },
   "fmg": {
     "WeaponName.fmg": "Оружие — названия",
@@ -214,6 +219,8 @@
     "Info": "Инфо",
     "Info2": "Инфо 2",
     "Description": "Описание",
-    "Dialog": "Диалог"
+    "Dialog": "Диалог",
+    "TalkMain": "Основная реплика",
+    "TalkFemaleAlt": "Вариант (жен. перс.)"
   }
 }
