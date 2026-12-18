@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "Delete",
     "ProfileSwitchBtn": "Switch to Selected",
     "ProfileDeleteConfirm": "Delete profile \"{0}\" and all its saved edits permanently?",
-    "ProfileNameInvalid": "Enter a non-empty, unique profile name."
+    "ProfileNameInvalid": "Enter a non-empty, unique profile name.",
+    "MenuUiLang": "Interface Language"
   },
   "fmg": {
     "WeaponName.fmg": "Weapons — Names",

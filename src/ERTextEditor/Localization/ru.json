@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "Удалить",
     "ProfileSwitchBtn": "Переключиться",
     "ProfileDeleteConfirm": "Удалить профиль «{0}» и все его сохранённые правки безвозвратно?",
-    "ProfileNameInvalid": "Введите непустое и уникальное название профиля."
+    "ProfileNameInvalid": "Введите непустое и уникальное название профиля.",
+    "MenuUiLang": "Язык интерфейса"
   },
   "fmg": {
     "WeaponName.fmg": "Оружие — названия",

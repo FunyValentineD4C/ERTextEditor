@@ -6,12 +6,17 @@ Works directly with **Vanilla Elden Ring** (`Data0.bhd` / `Data0.bdt`) without n
 
 ## Features
 
+- **Ocean Solitude × Chromatic Prism UI/UX:** Unified atmospheric header bar, dark custom controls/tables/scrollbars, zero duplicate toolbar controls, and a responsive 2-pane workspace.
 - **Direct Vanilla Archive Reading:** Automatically locates your Steam `ELDEN RING\Game` folder and reads `.msgbnd.dcx` directly from `Data0.bhd` / `Data0.bdt`.
-- **Mod Overlay Support:** Optionally point to a mod folder (such as Reforged's `mod` folder) to edit on top of that mod's strings.
-- **All 15 Game Languages + 15 UI Languages:** Edit any Elden Ring text language (`engus`, `rusru`, `zhocn`, `zhotw`, `jpnjp`, `deude`, `frafr`, `itait`, `korkr`, `polpl`, `porbr`, `spaar`, `spaes`, `thath`, `araae`) with the editor UI automatically localized into all 15 languages. Each game language saves its own lightweight `overrides_<lang>.json` patch file.
-- **GitHub Auto-Update Check (Optional):** Checks GitHub Releases for new versions (verifying `SHA256SUMS.txt`) and updates in place while preserving your `config.json` and `overrides_*.json` edits (can be toggled off in *Settings...*).
+- **Multi-Mod 3-Way Merge & Seamless Co-op:** Layer multiple mod folders (`;`-separated such as Elden Ring Reforged + addons), track merge conflicts, and edit Seamless Co-op `locale/*.json` files with automatic `.orig` backups.
+- **Profiles (`File -> Manage Profiles...`):** Multiple isolated edit profiles (clean or cloned across all languages) with automatic non-destructive migration of v1.3.0 `overrides_*.json` files into `Default`.
+- **All 15 Game Languages + 15 UI Languages:** Edit any Elden Ring text language (`engus`, `rusru`, `zhocn`, `zhotw`, `jpnjp`, `deude`, `frafr`, `itait`, `korkr`, `polpl`, `porbr`, `spaar`, `spaes`, `thath`, `araae`) with instant UI switching in `Tools -> Interface Language`.
+- **Power Editing & Translation Tools:** Multi-step Undo/Redo, Find & Replace (`Ctrl+H` with Regex & crash-risk guard), Diff Review (`Ctrl+D`), Add/Clone/Delete IDs (`Ctrl+N`), side-by-side Reference Language view, Missing ID import from `engus`, and JSON/CSV/WitchyBND XML import/export.
+- **`regulation.bin` Param Inspector:** Read-only param hints (`Weapon`/`Armor`/`Talisman`/`Goods`/`Spell`/`Ash` stats and reverse links) plus unnamed param ID discovery (`Tools -> Unnamed IDs from regulation.bin...`).
+- **Diagnostics & Crash Protection:** Live validation for printf (`%s`/`%d`), `{}` placeholders, and `<font>` tags, plus 1-click redacted diagnostic report export (`Tools -> Export Diagnostic Report...`).
+- **GitHub Auto-Update Check (Optional):** Checks GitHub Releases for new versions (verifying `SHA256SUMS.txt`) and updates in place while preserving your `config.json`, profiles, and overrides (can be toggled off in *File -> Settings...*).
 - **Fast Search & Linked Items:** Instant search across 120,000+ entries by word, item name, or numeric ID. Searching `"Rivers"` or `"реки"` shows both `WeaponName` and `WeaponCaption`, with 1-click tabs (`Name` / `Info` / `Caption`) and optional sync across weapon infusion duplicates.
-- **Patch-Safe Workflow:** Your edits live in `overrides_<lang>.json` (only your changed IDs). After a game update, just click **Build Mod** to rebuild clean `.msgbnd.dcx` files over the new patch.
+- **Patch-Safe Workflow:** Your edits live per profile in `profiles/<id>/overrides_<lang>.json` (only your changed IDs). After a game update, just click **Build Mod** to rebuild clean `.msgbnd.dcx` files over the new patch.
 - **DCX_KRAK & ZSTD Output:** Packages output with `DCX_KRAK` using your own local `oo2core_6_win64.dll` (fully compatible with ModEngine 2/3 and `upgrader.dll`), with automatic `DCX_ZSTD` fallback.
 - **Clean & Zero Bundled Game Files:** No copyrighted game files, DLLs, or `.msgbnd` archives are distributed with this tool.
 
@@ -25,9 +30,9 @@ Works directly with **Vanilla Elden Ring** (`Data0.bhd` / `Data0.bdt`) without n
 ## Quick Start
 
 1. Launch `ERTextEditor.exe`.
-2. If your Elden Ring folder wasn't detected automatically, click **Settings...** and select `ELDEN RING\Game`.
-   - *(Optional)* To edit on top of Reforged or another mod, set **Mod Overlay Folder** to that mod's folder (e.g. `.../mod`). Leave it blank for Vanilla.
-3. Choose the **Game Language** (e.g. `engus`, `rusru`, `zhocn`, `jpnjp`, etc.).
+2. If your Elden Ring folder wasn't detected automatically, open **File -> Settings...** and select `ELDEN RING\Game` (you can also switch the UI language anytime via **Tools -> Interface Language**).
+   - *(Optional)* To edit on top of Reforged + addons or another mod, set **Mod Overlay Folder** to one or more folders separated by `;` (e.g. `.../mod;.../addon`). Leave it blank for Vanilla.
+3. Choose the **Game Language** (e.g. `engus`, `rusru`, `zhocn`, `jpnjp`, etc.) and optional **Profile** (`+` to create/clone).
 4. Search for any phrase, item name, or ID, edit the replacement text, and press **Save Edit (Ctrl+S)**.
 5. Click **Build Mod** — ready-to-use files are written to `build\msg\<lang>\`.
 6. Load `build\` via ModEngine 2 (`mod`) or ModEngine 3 (`[[packages]]`).
@@ -44,7 +49,9 @@ GitHub Actions automatically builds and attaches `ERTextEditor-win-x64.zip` on t
 
 ## Краткая инструкция (RU)
 
-Универсальный редактор текста для **Elden Ring** на всех 15 языках игры.
-- Работает напрямую с чистой игрой (`Data0.bhd` / `Data0.bdt`, без предварительной распаковки через UXM) и поверх модов вроде **Elden Ring Reforged**.
-- Ваши правки хранятся отдельно в `overrides_<язык>.json` — при выходе патчей игры достаточно нажать **Собрать мод**, и все шутки перенесутся на новую версию.
+Универсальный редактор текста для **Elden Ring** на всех 15 языках игры:
+- Обновлённый тёмный интерфейс (**Ocean Solitude × Chromatic Prism**) без дублей на панели: профили (`+` и `Файл -> Управление профилями...`), язык игры и сборка всегда под рукой, язык интерфейса — в `Инструменты -> Язык интерфейса`.
+- Работает напрямую с чистой игрой (`Data0.bhd` / `Data0.bdt`, без распаковки UXM), поверх нескольких модов через `;` (например, **Elden Ring Reforged** + аддоны) с трекингом конфликтов, а также с файлами `locale/*.json` для **Seamless Co-op**.
+- Содержит Undo/Redo, массовый поиск и замену (`Ctrl+H`), просмотр Diff (`Ctrl+D`), добавление/удаление ID (`Ctrl+N`), язык-ориентир, инспектор `regulation.bin`, импорт/экспорт (JSON/CSV/XML), проверку форматных тегов (`%s`/`%d`/`{}`/`<font>`) и сбор лог-отчёта в 1 клик.
+- Ваши правки хранятся отдельно по профилям (с автоматическим переносом старых файлов `overrides_*.json` из v1.3.0 в профиль `Default`) — при обновлении игры достаточно нажать **Собрать мод**.
 - На выходе собирает `DCX_KRAK` через ваш локальный `oo2core_6_win64.dll` (полная совместимость с ModEngine 2/3 и модом Upgrader).

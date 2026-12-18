@@ -141,6 +141,7 @@ public sealed class FindReplaceDialog : Form
         _previewList.BackColor = DarkTheme.BgInput;
         _previewList.ForeColor = DarkTheme.FgText;
         _previewList.BorderStyle = BorderStyle.FixedSingle;
+        DarkTheme.EnableDarkListViewHeader(_previewList);
         _previewList.Columns.Add(UiStrings.T(_uiLang, "ColCategory"), 190);
         _previewList.Columns.Add(UiStrings.T(_uiLang, "ColId"), 100, HorizontalAlignment.Right);
         _previewList.Columns.Add(UiStrings.T(_uiLang, "DiffColBefore"), 265);

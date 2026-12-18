@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "ลบ",
     "ProfileSwitchBtn": "สลับไปใช้",
     "ProfileDeleteConfirm": "ลบโปรไฟล์ \"{0}\" และการแก้ไขทั้งหมดอย่างถาวรหรือไม่?",
-    "ProfileNameInvalid": "กรุณากรอกชื่อโปรไฟล์ที่ไม่ซ้ำและไม่ว่างเปล่า"
+    "ProfileNameInvalid": "กรุณากรอกชื่อโปรไฟล์ที่ไม่ซ้ำและไม่ว่างเปล่า",
+    "MenuUiLang": "ภาษาของโปรแกรม"
   },
   "fmg": {
     "WeaponName.fmg": "อาวุธ — ชื่อ",

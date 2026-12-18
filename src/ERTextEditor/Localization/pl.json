@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "Usuń",
     "ProfileSwitchBtn": "Przełącz",
     "ProfileDeleteConfirm": "Trwale usunąć profil \"{0}\" i wszystkie jego zapisane zmiany?",
-    "ProfileNameInvalid": "Wprowadź niepustą i unikalną nazwę profilu."
+    "ProfileNameInvalid": "Wprowadź niepustą i unikalną nazwę profilu.",
+    "MenuUiLang": "Język interfejsu"
   },
   "fmg": {
     "WeaponName.fmg": "Broń — Nazwy",

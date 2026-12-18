@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "Excluir",
     "ProfileSwitchBtn": "Alternar para este",
     "ProfileDeleteConfirm": "Excluir permanentemente o perfil \"{0}\" e todas as suas edições?",
-    "ProfileNameInvalid": "Digite um nome de perfil único e não vazio."
+    "ProfileNameInvalid": "Digite um nome de perfil único e não vazio.",
+    "MenuUiLang": "Idioma da interface"
   },
   "fmg": {
     "WeaponName.fmg": "Armas — Nomes",

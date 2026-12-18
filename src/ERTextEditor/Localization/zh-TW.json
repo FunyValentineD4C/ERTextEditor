@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "刪除",
     "ProfileSwitchBtn": "切換至選取項目",
     "ProfileDeleteConfirm": "永久刪除設定檔「{0}」及其所有已儲存的修改？",
-    "ProfileNameInvalid": "請輸入非空且不重複的設定檔名稱。"
+    "ProfileNameInvalid": "請輸入非空且不重複的設定檔名稱。",
+    "MenuUiLang": "介面語言"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名稱",

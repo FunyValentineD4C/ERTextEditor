@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "Löschen",
     "ProfileSwitchBtn": "Wechseln",
     "ProfileDeleteConfirm": "Profil \"{0}\" und alle gespeicherten Änderungen dauerhaft löschen?",
-    "ProfileNameInvalid": "Geben Sie einen eindeutigen, nicht leeren Profilnamen ein."
+    "ProfileNameInvalid": "Geben Sie einen eindeutigen, nicht leeren Profilnamen ein.",
+    "MenuUiLang": "Programmsprache"
   },
   "fmg": {
     "WeaponName.fmg": "Waffen — Namen",

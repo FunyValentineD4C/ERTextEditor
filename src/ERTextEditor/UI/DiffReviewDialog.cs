@@ -65,6 +65,7 @@ public sealed class DiffReviewDialog : Form
         _list.BackColor = DarkTheme.BgInput;
         _list.ForeColor = DarkTheme.FgText;
         _list.BorderStyle = BorderStyle.FixedSingle;
+        DarkTheme.EnableDarkListViewHeader(_list);
         _list.Columns.Add(UiStrings.T(_uiLang, "DiffColType"), 90);
         _list.Columns.Add(UiStrings.T(_uiLang, "ColCategory"), 200);
         _list.Columns.Add(UiStrings.T(_uiLang, "ColId"), 120, HorizontalAlignment.Right);

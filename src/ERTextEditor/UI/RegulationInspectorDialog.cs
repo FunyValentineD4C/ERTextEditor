@@ -110,6 +110,7 @@ public sealed class RegulationInspectorDialog : Form
         _listView.BackColor = DarkTheme.BgInput;
         _listView.ForeColor = DarkTheme.FgText;
         _listView.BorderStyle = BorderStyle.FixedSingle;
+        DarkTheme.EnableDarkListViewHeader(_listView);
         _listView.Columns.Add(UiStrings.T(_uiLang, "ColCategory"), 190);
         _listView.Columns.Add(UiStrings.T(_uiLang, "ColId"), 105, HorizontalAlignment.Right);
         _listView.Columns.Add(UiStrings.T(_uiLang, "SourceLabel"), 85);

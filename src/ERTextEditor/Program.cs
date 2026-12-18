@@ -66,6 +66,7 @@ internal static class Program
         };
 
         ApplicationConfiguration.Initialize();
+        DarkTheme.EnableProcessDarkMode();
         Application.Run(new MainForm());
         return 0;
     }

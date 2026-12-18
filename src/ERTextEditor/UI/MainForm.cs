@@ -66,17 +66,17 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _miProfiles = new();
     private readonly ToolStripMenuItem _miSettings = new();
     private readonly ToolStripMenuItem _miExit = new();
-    private readonly ToolStripMenuItem _miSave = new();
     private readonly ToolStripMenuItem _miUndo = new();
     private readonly ToolStripMenuItem _miRedo = new();
     private readonly ToolStripMenuItem _miFindReplace = new();
     private readonly ToolStripMenuItem _miReviewDiff = new();
     private readonly ToolStripMenuItem _miAddEntry = new();
     private readonly ToolStripMenuItem _miDeleteEntry = new();
-    private readonly ToolStripMenuItem _miResetEntry = new();
     private readonly ToolStripMenuItem _miRefLang = new();
     private readonly ToolStripMenuItem _miRefOff = new();
     private readonly List<(string Code, ToolStripMenuItem Item)> _refLangItems = new();
+    private readonly ToolStripMenuItem _miUiLang = new();
+    private readonly List<(string Code, ToolStripMenuItem Item)> _uiLangItems = new();
     private readonly ToolStripMenuItem _miImportMissing = new();
     private readonly ToolStripMenuItem _miRegInspector = new();
     private readonly ToolStripMenuItem _miExportDiag = new();
@@ -84,48 +84,51 @@ public sealed class MainForm : Form
 
     // UI Controls
     private readonly Label _profileLbl = new();
-    private readonly ComboBox _profileCombo = new();
+    private readonly OceanComboBox _profileCombo = new();
     private readonly List<string> _profileIds = new();
-    private readonly Button _newProfileBtn = new();
-    private readonly Button _manageProfilesBtn = new();
+    private readonly PillButton _newProfileBtn = new();
     private readonly Label _searchLbl = new();
+    private readonly InsetInputHost _searchHost = new();
     private readonly TextBox _searchBox = new();
-    private readonly Button _clearSearchBtn = new();
+    private readonly PillButton _clearSearchBtn = new();
     private readonly Label _langLbl = new();
-    private readonly ComboBox _gameLangCombo = new();
+    private readonly OceanComboBox _gameLangCombo = new();
     private readonly Label _catLbl = new();
-    private readonly ComboBox _categoryCombo = new();
-    private readonly ComboBox _uiLangCombo = new();
-    private readonly CheckBox _onlyEditedChk = new();
-    private readonly CheckBox _onlyConflictsChk = new();
-    private readonly CheckBox _hideInfusionsChk = new();
-    private readonly CheckBox _hidePlaceholdersChk = new();
-    private readonly Button _buildBtn = new();
-    private readonly Button _openOutBtn = new();
-    private readonly Button _checkUpdatesBtn = new();
-    private readonly Button _settingsBtn = new();
+    private readonly OceanComboBox _categoryCombo = new();
+    private readonly PillToggleChip _onlyEditedChk = new();
+    private readonly PillToggleChip _onlyConflictsChk = new();
+    private readonly PillToggleChip _hideInfusionsChk = new();
+    private readonly PillToggleChip _hidePlaceholdersChk = new();
+    private readonly PillButton _buildBtn = new();
 
     private readonly ListView _listView = new();
     private readonly Label _headerLbl = new();
-    private readonly Label _conflictInfoLbl = new();
-    private readonly Label _paramInfoLbl = new();
+    private readonly AccentBannerPanel _conflictBanner = new();
+    private readonly AccentBannerPanel _paramBanner = new();
     private readonly FlowLayoutPanel _relatedPanel = new();
     private readonly TableLayoutPanel _origHdrPanel = new();
     private readonly TableLayoutPanel _origSplitPanel = new();
     private readonly Label _origLbl = new();
     private readonly Label _refLbl = new();
+    private readonly InsetInputHost _origHost = new();
+    private readonly InsetInputHost _refHost = new();
     private readonly TextBox _origBox = new();
     private readonly TextBox _refBox = new();
     private readonly Label _editLbl = new();
     private readonly Label _dirtyLbl = new();
-    private readonly Label _tagWarnLbl = new();
+    private readonly AccentBannerPanel _tagWarnBanner = new();
+    private readonly InsetInputHost _editHost = new();
     private readonly TextBox _editBox = new();
-    private readonly CheckBox _syncCopiesChk = new();
-    private readonly Button _saveBtn = new();
-    private readonly Button _insertOrigBtn = new();
-    private readonly Button _resetBtn = new();
+    private readonly PillToggleChip _syncCopiesChk = new();
+    private readonly PillButton _saveBtn = new();
+    private readonly PillButton _insertOrigBtn = new();
+    private readonly PillButton _resetBtn = new();
     private readonly Label _statusLbl = new();
     private readonly System.Windows.Forms.Timer _searchTimer = new();
+    private readonly ToolTip _toolTip = new();
+    private readonly Font _monoFont = new("Consolas", 8.75f);
+    private readonly Font _listFont = new("Segoe UI", 9.25f);
+    private readonly Font _semiboldFont = new("Segoe UI Semibold", 9.5f);
 
     public MainForm()
     {
@@ -172,40 +175,79 @@ public sealed class MainForm : Form
     {
         BuildMenuStrip();
 
-        // Top Toolbar Row 0 (Profiles + UI Lang + Settings), Row 1 (Search + Lang + Category), Row 2 (Filters + Build)
-        var topContainer = new Panel
+        // Atmospheric Ocean Solitude Header (Brand + Menu Left | Profile + Game Lang + Primary Build CTA Right)
+        var headerBar = new AtmosphericHeaderPanel
         {
             Dock = DockStyle.Top,
-            Height = 114,
-            Padding = new Padding(10, 6, 10, 4),
-            BackColor = DarkTheme.BgMain,
+            Height = 56,
+            Padding = new Padding(10, 0, 10, 2),
         };
 
-        var topRows = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-        };
-        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-
-        var row0 = new Panel { Dock = DockStyle.Fill };
-        var profLeft = new FlowLayoutPanel
+        var headerLeft = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 12, 0, 0),
         };
-        _profileLbl.AutoSize = true;
-        _profileLbl.Margin = new Padding(0, 6, 6, 0);
 
-        _profileCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _profileCombo.Width = 210;
-        _profileCombo.Margin = new Padding(0, 2, 8, 0);
-        DarkTheme.StyleCombo(_profileCombo);
+        var emblem = new Panel
+        {
+            Width = 22,
+            Height = 22,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 4, 6, 0),
+        };
+        emblem.Paint += (_, e) => OceanDraw.DrawStarlightEmblem(e.Graphics, emblem.ClientRectangle);
+
+        var brandLbl = new Label
+        {
+            Text = "ERTextEditor",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = DarkTheme.FgText,
+            Font = new Font("Segoe UI Semibold", 11.5f),
+            Margin = new Padding(0, 4, 8, 0),
+        };
+
+        var navDivider = new Panel
+        {
+            Width = 1,
+            Height = 20,
+            BackColor = DarkTheme.Border,
+            Margin = new Padding(0, 5, 4, 0),
+        };
+
+        _menuStrip.Dock = DockStyle.None;
+        _menuStrip.AutoSize = true;
+        _menuStrip.Margin = new Padding(0, 2, 0, 0);
+
+        headerLeft.Controls.Add(emblem);
+        headerLeft.Controls.Add(brandLbl);
+        headerLeft.Controls.Add(navDivider);
+        headerLeft.Controls.Add(_menuStrip);
+
+        var headerRight = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 11, 0, 0),
+        };
+
+        _profileLbl.AutoSize = true;
+        _profileLbl.BackColor = Color.Transparent;
+        _profileLbl.ForeColor = DarkTheme.FgMuted;
+        _profileLbl.Font = new Font("Segoe UI", 8.75f);
+        _profileLbl.Margin = new Padding(0, 7, 4, 0);
+
+        _profileCombo.Width = 108;
+        _profileCombo.DropDownWidth = 190;
+        _profileCombo.Margin = new Padding(0, 2, 4, 0);
         _profileCombo.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressComboEvents || _profileCombo.SelectedIndex < 0 || _profileCombo.SelectedIndex >= _profileIds.Count)
@@ -213,423 +255,502 @@ public sealed class MainForm : Form
             SwitchProfile(_profileIds[_profileCombo.SelectedIndex]);
         };
 
-        _newProfileBtn.AutoSize = true;
-        _newProfileBtn.UseMnemonic = false;
-        _newProfileBtn.Margin = new Padding(0, 1, 6, 0);
-        DarkTheme.StyleButton(_newProfileBtn);
+        _newProfileBtn.Text = "+";
+        _newProfileBtn.Variant = PillVariant.Secondary;
+        _newProfileBtn.Size = new Size(28, 28);
+        _newProfileBtn.CornerRadius = 7;
+        _newProfileBtn.Font = new Font("Segoe UI Semibold", 10.5f);
+        _newProfileBtn.Margin = new Padding(0, 1, 8, 0);
         _newProfileBtn.Click += (_, _) => QuickCreateProfile();
 
-        _manageProfilesBtn.AutoSize = true;
-        _manageProfilesBtn.UseMnemonic = false;
-        _manageProfilesBtn.Margin = new Padding(0, 1, 0, 0);
-        DarkTheme.StyleButton(_manageProfilesBtn);
-        _manageProfilesBtn.Click += (_, _) => OpenProfilesDialog();
-
-        profLeft.Controls.Add(_profileLbl);
-        profLeft.Controls.Add(_profileCombo);
-        profLeft.Controls.Add(_newProfileBtn);
-        profLeft.Controls.Add(_manageProfilesBtn);
-
-        var profRight = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-        };
-
-        var row1 = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 7,
-        };
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Search lbl
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // Search box
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Clear
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Lang lbl
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); // Lang combo
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Cat lbl
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 240)); // Cat combo
-
-        _searchLbl.AutoSize = true;
-        _searchLbl.Anchor = AnchorStyles.Left;
-        _searchLbl.Margin = new Padding(0, 6, 6, 0);
-
-        _searchBox.Dock = DockStyle.Fill;
-        _searchBox.Margin = new Padding(0, 3, 4, 0);
-        DarkTheme.StyleTextBox(_searchBox);
-        _searchBox.TextChanged += (_, _) =>
-        {
-            _searchTimer.Stop();
-            _searchTimer.Start();
-        };
-
-        _clearSearchBtn.AutoSize = true;
-        _clearSearchBtn.Margin = new Padding(0, 2, 10, 0);
-        DarkTheme.StyleButton(_clearSearchBtn);
-        _clearSearchBtn.Click += (_, _) => { _searchBox.Text = ""; _searchBox.Focus(); };
-
         _langLbl.AutoSize = true;
-        _langLbl.Anchor = AnchorStyles.Left;
-        _langLbl.Margin = new Padding(0, 6, 6, 0);
+        _langLbl.BackColor = Color.Transparent;
+        _langLbl.ForeColor = DarkTheme.FgMuted;
+        _langLbl.Font = new Font("Segoe UI", 8.75f);
+        _langLbl.Margin = new Padding(0, 7, 4, 0);
 
-        _gameLangCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _gameLangCombo.Dock = DockStyle.Fill;
-        _gameLangCombo.Margin = new Padding(0, 3, 10, 0);
-        DarkTheme.StyleCombo(_gameLangCombo);
+        _gameLangCombo.Width = 198;
+        _gameLangCombo.DropDownWidth = 250;
+        _gameLangCombo.Margin = new Padding(0, 2, 8, 0);
         foreach (var l in TextMetadata.Languages)
             _gameLangCombo.Items.Add(l.DisplayName);
         _gameLangCombo.SelectedIndexChanged += OnGameLangChanged;
 
-        _catLbl.AutoSize = true;
-        _catLbl.Anchor = AnchorStyles.Left;
-        _catLbl.Margin = new Padding(0, 6, 6, 0);
-
-        _categoryCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _categoryCombo.Dock = DockStyle.Fill;
-        _categoryCombo.Margin = new Padding(0, 3, 10, 0);
-        DarkTheme.StyleCombo(_categoryCombo);
-        _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
-
-        _uiLangCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _uiLangCombo.Width = 148;
-        _uiLangCombo.Margin = new Padding(0, 2, 8, 0);
-        DarkTheme.StyleCombo(_uiLangCombo);
-        foreach (var loc in Localization.Locales)
-            _uiLangCombo.Items.Add(loc.Name);
-        _uiLangCombo.SelectedIndexChanged += (_, _) =>
-        {
-            if (_suppressComboEvents || _uiLangCombo.SelectedIndex < 0)
-                return;
-            string newUiLang = Localization.Locales[_uiLangCombo.SelectedIndex].Code;
-            if (string.Equals(newUiLang, _cfg.UiLanguage, StringComparison.OrdinalIgnoreCase))
-                return;
-            _cfg.UiLanguage = newUiLang;
-            ModProject.SaveConfig(_cfg);
-            DiagnosticLogger.Action("UI", $"Switched UI language to {newUiLang}");
-            ApplyUiLanguage();
-        };
-
-        _settingsBtn.AutoSize = true;
-        _settingsBtn.UseMnemonic = false;
-        _settingsBtn.Margin = new Padding(0, 1, 0, 0);
-        DarkTheme.StyleButton(_settingsBtn);
-        _settingsBtn.Click += async (_, _) =>
-        {
-            if (!ConfirmDiscardUnsaved()) return;
-            using var dlg = new SettingsDialog(_cfg);
-            if (dlg.ShowDialog(this) == DialogResult.OK)
-            {
-                DiagnosticLogger.Action("Settings", $"Saved settings: lang={_cfg.Language}, comp={_cfg.Compression}, gameDir={_cfg.GameDir}, modDir={_cfg.ModOverlayDir}, outDir={_cfg.OutputDir}");
-                await ReloadArchivesAsync();
-            }
-        };
-
-        profRight.Controls.Add(_uiLangCombo);
-        profRight.Controls.Add(_settingsBtn);
-        row0.Controls.Add(profLeft);
-        row0.Controls.Add(profRight);
-
-        row1.Controls.Add(_searchLbl, 0, 0);
-        row1.Controls.Add(_searchBox, 1, 0);
-        row1.Controls.Add(_clearSearchBtn, 2, 0);
-        row1.Controls.Add(_langLbl, 3, 0);
-        row1.Controls.Add(_gameLangCombo, 4, 0);
-        row1.Controls.Add(_catLbl, 5, 0);
-        row1.Controls.Add(_categoryCombo, 6, 0);
-
-        var row2 = new Panel { Dock = DockStyle.Fill };
-        var chkFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Left,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            Padding = new Padding(0, 4, 0, 0),
-        };
-        _onlyEditedChk.AutoSize = true;
-        _onlyEditedChk.Margin = new Padding(0, 2, 14, 0);
-        _onlyEditedChk.CheckedChanged += (_, _) => ApplyFilter();
-
-        _onlyConflictsChk.AutoSize = true;
-        _onlyConflictsChk.UseMnemonic = false;
-        _onlyConflictsChk.ForeColor = DarkTheme.FgConflict;
-        _onlyConflictsChk.Margin = new Padding(0, 2, 14, 0);
-        _onlyConflictsChk.Visible = false;
-        _onlyConflictsChk.CheckedChanged += (_, _) => ApplyFilter();
-
-        _hideInfusionsChk.AutoSize = true;
-        _hideInfusionsChk.Checked = true;
-        _hideInfusionsChk.Margin = new Padding(0, 2, 14, 0);
-        _hideInfusionsChk.CheckedChanged += (_, _) => ApplyFilter();
-
-        _hidePlaceholdersChk.AutoSize = true;
-        _hidePlaceholdersChk.Checked = true;
-        _hidePlaceholdersChk.Margin = new Padding(0, 2, 14, 0);
-        _hidePlaceholdersChk.CheckedChanged += (_, _) => ApplyFilter();
-
-        chkFlow.Controls.Add(_onlyEditedChk);
-        chkFlow.Controls.Add(_onlyConflictsChk);
-        chkFlow.Controls.Add(_hideInfusionsChk);
-        chkFlow.Controls.Add(_hidePlaceholdersChk);
-
-        var actFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            FlowDirection = FlowDirection.RightToLeft,
-        };
-        _openOutBtn.AutoSize = true;
-        _openOutBtn.UseMnemonic = false;
-        _openOutBtn.Margin = new Padding(6, 2, 0, 0);
-        DarkTheme.StyleButton(_openOutBtn);
-        _openOutBtn.Click += (_, _) => OpenOutputFolder();
-
-        _checkUpdatesBtn.AutoSize = true;
-        _checkUpdatesBtn.UseMnemonic = false;
-        _checkUpdatesBtn.Margin = new Padding(6, 2, 0, 0);
-        DarkTheme.StyleButton(_checkUpdatesBtn);
-        _checkUpdatesBtn.Click += async (_, _) => await CheckForUpdatesAsync(silentIfUpToDate: false);
-
+        _buildBtn.Variant = PillVariant.Primary;
+        _buildBtn.CornerRadius = 8;
         _buildBtn.AutoSize = true;
-        _buildBtn.UseMnemonic = false;
-        _buildBtn.Margin = new Padding(0, 2, 0, 0);
-        DarkTheme.StyleButton(_buildBtn, accent: true);
+        _buildBtn.MinimumSize = new Size(112, 30);
+        _buildBtn.Padding = new Padding(10, 3, 10, 3);
+        _buildBtn.Font = _semiboldFont;
+        _buildBtn.Margin = new Padding(0, 0, 0, 0);
         _buildBtn.Click += (_, _) => BuildMod();
 
-        actFlow.Controls.Add(_openOutBtn);
-        actFlow.Controls.Add(_checkUpdatesBtn);
-        actFlow.Controls.Add(_buildBtn);
+        headerRight.Controls.Add(_profileLbl);
+        headerRight.Controls.Add(_profileCombo);
+        headerRight.Controls.Add(_newProfileBtn);
+        headerRight.Controls.Add(_langLbl);
+        headerRight.Controls.Add(_gameLangCombo);
+        headerRight.Controls.Add(_buildBtn);
 
-        row2.Controls.Add(chkFlow);
-        row2.Controls.Add(actFlow);
+        headerBar.Controls.Add(headerRight);
+        headerBar.Controls.Add(headerLeft);
 
-        topRows.Controls.Add(row0, 0, 0);
-        topRows.Controls.Add(row1, 0, 1);
-        topRows.Controls.Add(row2, 0, 2);
-        topContainer.Controls.Add(topRows);
-
-        // Split Container
+        // Two-Pane Workspace
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            SplitterWidth = 6,
+            SplitterWidth = 10,
             BackColor = DarkTheme.BgMain,
-            Padding = new Padding(10, 2, 10, 6),
+            Padding = new Padding(10, 8, 10, 6),
         };
         Shown += (_, _) =>
         {
             if (split.Width > 800)
             {
                 split.Panel1MinSize = 360;
-                split.Panel2MinSize = 360;
-                split.SplitterDistance = (int)(split.Width * 0.58);
+                split.Panel2MinSize = 485;
+                split.SplitterDistance = (int)(split.Width * 0.54);
             }
+            FitListTextColumn();
+            SyncListViewVerticalScrollBar();
+        };
+        split.SplitterMoved += (_, _) =>
+        {
+            FitListTextColumn();
+            SyncListViewVerticalScrollBar();
         };
 
-        // Virtual ListView
+        // Left Pane Card: Search + Category + Filter Chips + Virtual ListView
+        var leftCard = new GlassCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12, 10, 12, 10),
+        };
+
+        var leftGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            Margin = Padding.Empty,
+            ColumnCount = 1,
+            RowCount = 3,
+        };
+        leftGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        leftGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        leftGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        leftGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var searchRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            AutoSize = true,
+            ColumnCount = 4,
+            RowCount = 1,
+            Margin = new Padding(0, 0, 0, 6),
+        };
+        searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+        searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
+
+        _searchLbl.AutoSize = true;
+        _searchLbl.Anchor = AnchorStyles.Left;
+        _searchLbl.BackColor = Color.Transparent;
+        _searchLbl.ForeColor = DarkTheme.FgMuted;
+        _searchLbl.Margin = new Padding(0, 7, 6, 0);
+
+        _searchHost.Height = 32;
+        _searchHost.Dock = DockStyle.Fill;
+        _searchHost.Margin = new Padding(0, 0, 10, 0);
+        _clearSearchBtn.Text = "×";
+        _clearSearchBtn.Variant = PillVariant.Ghost;
+        _clearSearchBtn.Dock = DockStyle.Right;
+        _clearSearchBtn.Width = 24;
+        _clearSearchBtn.CornerRadius = 5;
+        _clearSearchBtn.Font = new Font("Segoe UI", 10.5f);
+        _clearSearchBtn.Click += (_, _) => { _searchBox.Text = ""; _searchBox.Focus(); };
+        _searchHost.Controls.Add(_clearSearchBtn);
+        _searchHost.HostTextBox(_searchBox, new Padding(10, 6, 4, 5));
+        _searchBox.TextChanged += (_, _) =>
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        };
+
+        _catLbl.AutoSize = true;
+        _catLbl.Anchor = AnchorStyles.Left;
+        _catLbl.BackColor = Color.Transparent;
+        _catLbl.ForeColor = DarkTheme.FgMuted;
+        _catLbl.Margin = new Padding(0, 7, 6, 0);
+
+        _categoryCombo.Dock = DockStyle.Fill;
+        _categoryCombo.DropDownWidth = 280;
+        _categoryCombo.Margin = new Padding(0, 3, 2, 0);
+        _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
+
+        searchRow.Controls.Add(_searchLbl, 0, 0);
+        searchRow.Controls.Add(_searchHost, 1, 0);
+        searchRow.Controls.Add(_catLbl, 2, 0);
+        searchRow.Controls.Add(_categoryCombo, 3, 0);
+
+        var chipFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true,
+            Margin = new Padding(0, 2, 0, 10),
+        };
+        _onlyEditedChk.ActiveAccent = DarkTheme.FgEdited;
+        _onlyEditedChk.Margin = new Padding(0, 0, 8, 4);
+        _onlyEditedChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _onlyConflictsChk.ActiveAccent = DarkTheme.FgConflict;
+        _onlyConflictsChk.Margin = new Padding(0, 0, 8, 4);
+        _onlyConflictsChk.Visible = false;
+        _onlyConflictsChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _hideInfusionsChk.ActiveAccent = DarkTheme.FgAccent;
+        _hideInfusionsChk.Checked = true;
+        _hideInfusionsChk.Margin = new Padding(0, 0, 8, 4);
+        _hideInfusionsChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        _hidePlaceholdersChk.ActiveAccent = DarkTheme.FgAccent;
+        _hidePlaceholdersChk.Checked = true;
+        _hidePlaceholdersChk.Margin = new Padding(0, 0, 0, 4);
+        _hidePlaceholdersChk.CheckedChanged += (_, _) => ApplyFilter();
+
+        chipFlow.Controls.Add(_onlyEditedChk);
+        chipFlow.Controls.Add(_onlyConflictsChk);
+        chipFlow.Controls.Add(_hideInfusionsChk);
+        chipFlow.Controls.Add(_hidePlaceholdersChk);
+
+        var listFrame = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(1),
+            BackColor = DarkTheme.Border,
+        };
         _listView.Dock = DockStyle.Fill;
         _listView.View = View.Details;
         _listView.FullRowSelect = true;
         _listView.HideSelection = false;
         _listView.MultiSelect = false;
         _listView.VirtualMode = true;
+        _listView.OwnerDraw = true;
         _listView.BackColor = DarkTheme.BgInput;
         _listView.ForeColor = DarkTheme.FgText;
-        _listView.BorderStyle = BorderStyle.FixedSingle;
+        _listView.Font = _listFont;
+        _listView.BorderStyle = BorderStyle.None;
+        DarkTheme.EnableDarkScrollBars(_listView);
         EnableDoubleBuffering(_listView);
 
         _listView.Columns.Add("", 28, HorizontalAlignment.Center);
-        _listView.Columns.Add("", 180);
-        _listView.Columns.Add("", 82, HorizontalAlignment.Right);
-        _listView.Columns.Add("", 160);
-        _listView.Columns.Add("", 340);
+        _listView.Columns.Add("", 150);
+        _listView.Columns.Add("", 78, HorizontalAlignment.Right);
+        _listView.Columns.Add("", 148);
+        _listView.Columns.Add("", 320);
         _listView.RetrieveVirtualItem += OnRetrieveVirtualItem;
         _listView.SelectedIndexChanged += OnListSelectedIndexChanged;
-        split.Panel1.Controls.Add(_listView);
+        _listView.DrawColumnHeader += DarkTheme.DrawDarkColumnHeader;
+        _listView.DrawItem += (_, e) => e.DrawDefault = false;
+        _listView.DrawSubItem += OnListDrawSubItem;
+        _listView.ClientSizeChanged += (_, _) =>
+        {
+            FitListTextColumn();
+            SyncListViewVerticalScrollBar();
+        };
+        listFrame.Controls.Add(_listView);
 
-        // Right Editor Panel
-        var right = new TableLayoutPanel
+        leftGrid.Controls.Add(searchRow, 0, 0);
+        leftGrid.Controls.Add(chipFlow, 0, 1);
+        leftGrid.Controls.Add(listFrame, 0, 2);
+        leftCard.Controls.Add(leftGrid);
+        split.Panel1.Controls.Add(leftCard);
+
+        // Right Pane: Context Card + Original/Reference Card + Edited Replacement Card
+        var rightStack = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = DarkTheme.BgPanel,
-            Padding = new Padding(14, 12, 14, 12),
+            BackColor = DarkTheme.BgMain,
+            Margin = Padding.Empty,
             ColumnCount = 1,
-            RowCount = 11,
+            RowCount = 3,
         };
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Header
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Conflict info
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Regulation param hint
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Related tabs
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Original lbl
-        right.RowStyles.Add(new RowStyle(SizeType.Percent, 42)); // Original box
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Edit hdr
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Tag warning
-        right.RowStyles.Add(new RowStyle(SizeType.Percent, 58)); // Edit box
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Sync copies
-        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Buttons
+        rightStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        rightStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rightStack.RowStyles.Add(new RowStyle(SizeType.Percent, 36));
+        rightStack.RowStyles.Add(new RowStyle(SizeType.Percent, 64));
+
+        var contextCard = new GlassCardPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(12, 8, 12, 8),
+            Margin = new Padding(0, 0, 0, 7),
+        };
+        var contextFlow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            BackColor = DarkTheme.BgPanel,
+            Margin = Padding.Empty,
+            ColumnCount = 1,
+            RowCount = 4,
+        };
+        contextFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        contextFlow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        contextFlow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        contextFlow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        contextFlow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _headerLbl.AutoSize = true;
         _headerLbl.UseMnemonic = false;
-        _headerLbl.ForeColor = DarkTheme.FgAccent;
-        _headerLbl.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+        _headerLbl.BackColor = Color.Transparent;
+        _headerLbl.ForeColor = DarkTheme.FgText;
+        _headerLbl.Font = new Font("Segoe UI Semibold", 10.5f);
         _headerLbl.MaximumSize = new Size(560, 0);
 
-        _conflictInfoLbl.AutoSize = true;
-        _conflictInfoLbl.UseMnemonic = false;
-        _conflictInfoLbl.ForeColor = DarkTheme.FgConflict;
-        _conflictInfoLbl.Margin = new Padding(0, 4, 0, 2);
-        _conflictInfoLbl.MaximumSize = new Size(560, 0);
-        _conflictInfoLbl.Visible = false;
+        _conflictBanner.Dock = DockStyle.Top;
+        _conflictBanner.AccentColor = DarkTheme.FgConflict;
+        _conflictBanner.Margin = new Padding(0, 7, 0, 0);
+        _conflictBanner.Visible = false;
 
-        _paramInfoLbl.AutoSize = true;
-        _paramInfoLbl.UseMnemonic = false;
-        _paramInfoLbl.ForeColor = Color.FromArgb(139, 195, 224);
-        _paramInfoLbl.Margin = new Padding(0, 2, 0, 4);
-        _paramInfoLbl.MaximumSize = new Size(560, 0);
-        _paramInfoLbl.Visible = false;
+        _paramBanner.Dock = DockStyle.Top;
+        _paramBanner.AccentColor = DarkTheme.FgAccent;
+        _paramBanner.Margin = new Padding(0, 7, 0, 0);
+        _paramBanner.Visible = false;
 
         _relatedPanel.AutoSize = true;
-        _relatedPanel.Margin = new Padding(0, 6, 0, 6);
+        _relatedPanel.BackColor = DarkTheme.BgPanel;
+        _relatedPanel.WrapContents = true;
+        _relatedPanel.Margin = new Padding(0, 8, 0, 0);
         _relatedPanel.Visible = false;
+
+        contextFlow.Controls.Add(_headerLbl, 0, 0);
+        contextFlow.Controls.Add(_conflictBanner, 0, 1);
+        contextFlow.Controls.Add(_paramBanner, 0, 2);
+        contextFlow.Controls.Add(_relatedPanel, 0, 3);
+        contextCard.Controls.Add(contextFlow);
+
+        var origCard = new GlassCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12, 8, 12, 10),
+            Margin = new Padding(0, 0, 0, 7),
+        };
+        var origGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            Margin = Padding.Empty,
+            ColumnCount = 1,
+            RowCount = 2,
+        };
+        origGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        origGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        origGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         _origHdrPanel.Dock = DockStyle.Fill;
         _origHdrPanel.AutoSize = true;
+        _origHdrPanel.BackColor = DarkTheme.BgPanel;
+        _origHdrPanel.Margin = Padding.Empty;
         _origHdrPanel.ColumnCount = 2;
         _origHdrPanel.RowCount = 1;
         _origHdrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _origHdrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 0));
 
         _origLbl.AutoSize = true;
-        _origLbl.ForeColor = DarkTheme.FgMuted;
-        _origLbl.Margin = new Padding(0, 2, 0, 2);
+        _origLbl.BackColor = Color.Transparent;
+        _origLbl.ForeColor = DarkTheme.FgAccent;
+        _origLbl.Font = _semiboldFont;
+        _origLbl.Margin = new Padding(0, 0, 0, 6);
 
         _refLbl.AutoSize = true;
         _refLbl.UseMnemonic = false;
+        _refLbl.BackColor = Color.Transparent;
         _refLbl.ForeColor = DarkTheme.FgAccent;
-        _refLbl.Margin = new Padding(8, 2, 0, 2);
+        _refLbl.Font = _semiboldFont;
+        _refLbl.Margin = new Padding(5, 0, 0, 6);
         _refLbl.Visible = false;
 
         _origHdrPanel.Controls.Add(_origLbl, 0, 0);
         _origHdrPanel.Controls.Add(_refLbl, 1, 0);
 
         _origSplitPanel.Dock = DockStyle.Fill;
+        _origSplitPanel.BackColor = DarkTheme.BgPanel;
+        _origSplitPanel.Margin = Padding.Empty;
         _origSplitPanel.ColumnCount = 2;
         _origSplitPanel.RowCount = 1;
         _origSplitPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _origSplitPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 0));
+        _origSplitPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         _origBox.Multiline = true;
         _origBox.ReadOnly = true;
         _origBox.ScrollBars = ScrollBars.Vertical;
-        _origBox.Dock = DockStyle.Fill;
-        DarkTheme.StyleTextBox(_origBox);
-        _origBox.ForeColor = Color.FromArgb(201, 209, 217);
+        _origHost.Dock = DockStyle.Fill;
+        _origHost.Margin = new Padding(0, 0, 5, 0);
+        _origHost.HostTextBox(_origBox);
+        _origBox.ForeColor = Color.FromArgb(204, 219, 226);
 
         _refBox.Multiline = true;
         _refBox.ReadOnly = true;
         _refBox.ScrollBars = ScrollBars.Vertical;
-        _refBox.Dock = DockStyle.Fill;
-        _refBox.Margin = new Padding(8, 0, 0, 0);
-        _refBox.Visible = false;
-        DarkTheme.StyleTextBox(_refBox);
-        _refBox.ForeColor = Color.FromArgb(180, 206, 232);
+        _refHost.Dock = DockStyle.Fill;
+        _refHost.Margin = new Padding(5, 0, 0, 0);
+        _refHost.Visible = false;
+        _refHost.HostTextBox(_refBox);
+        _refBox.ForeColor = Color.FromArgb(176, 206, 224);
 
-        _origSplitPanel.Controls.Add(_origBox, 0, 0);
-        _origSplitPanel.Controls.Add(_refBox, 1, 0);
+        _origSplitPanel.Controls.Add(_origHost, 0, 0);
+        _origSplitPanel.Controls.Add(_refHost, 1, 0);
+        origGrid.Controls.Add(_origHdrPanel, 0, 0);
+        origGrid.Controls.Add(_origSplitPanel, 0, 1);
+        origCard.Controls.Add(origGrid);
 
-        var editHdrPanel = new Panel { Dock = DockStyle.Fill, Height = 22, Margin = new Padding(0, 8, 0, 0) };
+        var editCard = new GlassCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12, 8, 12, 10),
+        };
+        var editGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.BgPanel,
+            Margin = Padding.Empty,
+            ColumnCount = 1,
+            RowCount = 5,
+        };
+        editGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        editGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        editGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        editGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        editGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        editGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var editHdrPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Height = 24,
+            BackColor = DarkTheme.BgPanel,
+            Margin = new Padding(0, 0, 0, 4),
+        };
         _editLbl.AutoSize = true;
         _editLbl.Dock = DockStyle.Left;
+        _editLbl.BackColor = Color.Transparent;
+        _editLbl.ForeColor = DarkTheme.FgAccent;
+        _editLbl.Font = _semiboldFont;
+
         _dirtyLbl.AutoSize = true;
         _dirtyLbl.Dock = DockStyle.Right;
+        _dirtyLbl.BackColor = Color.Transparent;
         _dirtyLbl.ForeColor = DarkTheme.FgWarn;
+        _dirtyLbl.Font = new Font("Segoe UI Semibold", 8.75f);
         editHdrPanel.Controls.Add(_editLbl);
         editHdrPanel.Controls.Add(_dirtyLbl);
 
-        _tagWarnLbl.AutoSize = true;
-        _tagWarnLbl.ForeColor = DarkTheme.FgWarn;
-        _tagWarnLbl.Margin = new Padding(0, 2, 0, 2);
-        _tagWarnLbl.MaximumSize = new Size(560, 0);
+        _tagWarnBanner.Dock = DockStyle.Top;
+        _tagWarnBanner.AccentColor = DarkTheme.FgWarn;
+        _tagWarnBanner.Margin = new Padding(0, 2, 0, 6);
+        _tagWarnBanner.Visible = false;
 
         _editBox.Multiline = true;
         _editBox.AcceptsReturn = true;
         _editBox.ScrollBars = ScrollBars.Vertical;
-        _editBox.Dock = DockStyle.Fill;
-        DarkTheme.StyleTextBox(_editBox);
+        _editHost.Dock = DockStyle.Fill;
+        _editHost.HostTextBox(_editBox);
         _editBox.TextChanged += OnEditBoxChanged;
 
-        _syncCopiesChk.AutoSize = true;
-        _syncCopiesChk.Margin = new Padding(0, 6, 0, 4);
+        _syncCopiesChk.ActiveAccent = DarkTheme.FgAccent;
+        _syncCopiesChk.Margin = new Padding(0, 8, 0, 2);
         _syncCopiesChk.Visible = false;
 
-        var btnPanel = new Panel { Dock = DockStyle.Fill, Height = 36, Margin = new Padding(0, 6, 0, 0) };
-        var leftBtns = new FlowLayoutPanel
+        var btnPanel = new FlowLayoutPanel
         {
-            Dock = DockStyle.Left,
+            Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
+            WrapContents = true,
+            BackColor = DarkTheme.BgPanel,
+            Margin = new Padding(0, 6, 0, 0),
         };
 
+        _saveBtn.Variant = PillVariant.Primary;
         _saveBtn.AutoSize = true;
-        _saveBtn.Margin = new Padding(0, 0, 8, 0);
-        DarkTheme.StyleButton(_saveBtn, accent: true);
+        _saveBtn.MinimumSize = new Size(0, 29);
+        _saveBtn.Padding = new Padding(6, 2, 6, 2);
+        _saveBtn.Font = _semiboldFont;
+        _saveBtn.Margin = new Padding(0, 0, 5, 2);
         _saveBtn.Click += (_, _) => SaveCurrentEntry();
 
+        _insertOrigBtn.Variant = PillVariant.Secondary;
         _insertOrigBtn.AutoSize = true;
-        _insertOrigBtn.Margin = new Padding(0);
-        DarkTheme.StyleButton(_insertOrigBtn);
+        _insertOrigBtn.MinimumSize = new Size(0, 29);
+        _insertOrigBtn.Padding = new Padding(6, 2, 6, 2);
+        _insertOrigBtn.Margin = new Padding(0, 0, 5, 2);
         _insertOrigBtn.Click += (_, _) => InsertOriginalToEdit();
 
-        leftBtns.Controls.Add(_saveBtn);
-        leftBtns.Controls.Add(_insertOrigBtn);
-
+        _resetBtn.Variant = PillVariant.Secondary;
         _resetBtn.AutoSize = true;
-        _resetBtn.Dock = DockStyle.Right;
-        DarkTheme.StyleButton(_resetBtn);
+        _resetBtn.MinimumSize = new Size(0, 29);
+        _resetBtn.Padding = new Padding(6, 2, 6, 2);
+        _resetBtn.Margin = new Padding(0, 0, 0, 2);
         _resetBtn.Click += (_, _) => ResetCurrentEntry();
 
-        btnPanel.Controls.Add(leftBtns);
+        btnPanel.Controls.Add(_saveBtn);
+        btnPanel.Controls.Add(_insertOrigBtn);
         btnPanel.Controls.Add(_resetBtn);
 
-        right.Controls.Add(_headerLbl, 0, 0);
-        right.Controls.Add(_conflictInfoLbl, 0, 1);
-        right.Controls.Add(_paramInfoLbl, 0, 2);
-        right.Controls.Add(_relatedPanel, 0, 3);
-        right.Controls.Add(_origHdrPanel, 0, 4);
-        right.Controls.Add(_origSplitPanel, 0, 5);
-        right.Controls.Add(editHdrPanel, 0, 6);
-        right.Controls.Add(_tagWarnLbl, 0, 7);
-        right.Controls.Add(_editBox, 0, 8);
-        right.Controls.Add(_syncCopiesChk, 0, 9);
-        right.Controls.Add(btnPanel, 0, 10);
-        split.Panel2.Controls.Add(right);
+        editGrid.Controls.Add(editHdrPanel, 0, 0);
+        editGrid.Controls.Add(_tagWarnBanner, 0, 1);
+        editGrid.Controls.Add(_editHost, 0, 2);
+        editGrid.Controls.Add(_syncCopiesChk, 0, 3);
+        editGrid.Controls.Add(btnPanel, 0, 4);
+        editCard.Controls.Add(editGrid);
+
+        rightStack.Controls.Add(contextCard, 0, 0);
+        rightStack.Controls.Add(origCard, 0, 1);
+        rightStack.Controls.Add(editCard, 0, 2);
+        split.Panel2.Controls.Add(rightStack);
+        split.Panel2.SizeChanged += (_, _) =>
+        {
+            int maxW = Math.Max(260, split.Panel2.ClientSize.Width - 42);
+            _headerLbl.MaximumSize = new Size(maxW, 0);
+            _conflictBanner.SetMaxTextWidth(maxW);
+            _paramBanner.SetMaxTextWidth(maxW);
+            _tagWarnBanner.SetMaxTextWidth(maxW);
+        };
 
         // Bottom Status Bar
         var statusBar = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 26,
-            BackColor = Color.FromArgb(18, 20, 25),
-            Padding = new Padding(10, 4, 10, 2),
+            Height = 28,
+            BackColor = DarkTheme.BgStatus,
+            Padding = new Padding(14, 5, 14, 3),
+        };
+        statusBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, 0, statusBar.Width, 0);
         };
         _statusLbl.Dock = DockStyle.Fill;
+        _statusLbl.BackColor = Color.Transparent;
         _statusLbl.ForeColor = DarkTheme.FgMuted;
-        _statusLbl.Font = new Font("Segoe UI", 9f);
+        _statusLbl.Font = new Font("Segoe UI", 8.75f);
         statusBar.Controls.Add(_statusLbl);
 
         Controls.Add(split);
-        Controls.Add(topContainer);
-        Controls.Add(_menuStrip);
+        Controls.Add(headerBar);
         Controls.Add(statusBar);
         MainMenuStrip = _menuStrip;
 
         SelectGameLangInCombo(_cfg.Language);
-        SelectUiLangInCombo(_cfg.UiLanguage);
     }
 
     private void BuildMenuStrip()
@@ -657,18 +778,10 @@ public sealed class MainForm : Form
             _miImport, _miExport, new ToolStripSeparator(), _miBuild, _miOpenOut, _miProfiles, _miSettings, new ToolStripSeparator(), _miExit,
         });
 
-        _miSave.Click += (_, _) => SaveCurrentEntry();
-        _miUndo.Click += (_, _) => UndoEdit();
-        _miRedo.Click += (_, _) => RedoEdit();
-        _miFindReplace.Click += (_, _) => OpenFindReplaceDialog();
-        _miReviewDiff.Click += (_, _) => OpenDiffReviewDialog();
-        _miAddEntry.Click += (_, _) => OpenAddEntryDialog();
-        _miDeleteEntry.Click += (_, _) => DeleteCurrentEntry();
-        _miResetEntry.Click += (_, _) => ResetCurrentEntry();
         _editMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miSave, new ToolStripSeparator(), _miUndo, _miRedo, new ToolStripSeparator(),
-            _miFindReplace, _miReviewDiff, new ToolStripSeparator(), _miAddEntry, _miDeleteEntry, _miResetEntry,
+            _miUndo, _miRedo, new ToolStripSeparator(),
+            _miFindReplace, _miReviewDiff, new ToolStripSeparator(), _miAddEntry, _miDeleteEntry,
         });
 
         _miRefOff.Click += async (_, _) => await SetReferenceLanguageAsync("");
@@ -682,13 +795,31 @@ public sealed class MainForm : Form
             _refLangItems.Add((code, item));
             _miRefLang.DropDownItems.Add(item);
         }
+
+        foreach (var loc in Localization.Locales)
+        {
+            string code = loc.Code;
+            var item = new ToolStripMenuItem(loc.Name);
+            item.Click += (_, _) =>
+            {
+                if (string.Equals(code, _cfg.UiLanguage, StringComparison.OrdinalIgnoreCase))
+                    return;
+                _cfg.UiLanguage = code;
+                ModProject.SaveConfig(_cfg);
+                DiagnosticLogger.Action("UI", $"Switched UI language to {code}");
+                ApplyUiLanguage();
+            };
+            _uiLangItems.Add((code, item));
+            _miUiLang.DropDownItems.Add(item);
+        }
+
         _miImportMissing.Click += async (_, _) => await ImportMissingFromEnglishAsync();
         _miRegInspector.Click += (_, _) => OpenRegulationInspectorDialog();
         _miExportDiag.Click += (_, _) => ExportDiagnosticReport();
         _miCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(silentIfUpToDate: false);
         _toolsMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miRefLang, _miImportMissing, _miRegInspector, new ToolStripSeparator(), _miExportDiag, _miCheckUpdates,
+            _miUiLang, _miRefLang, _miImportMissing, _miRegInspector, new ToolStripSeparator(), _miExportDiag, _miCheckUpdates,
         });
 
         _menuStrip.Items.AddRange(new ToolStripItem[] { _fileMenu, _editMenu, _toolsMenu });
@@ -742,27 +873,29 @@ public sealed class MainForm : Form
             tb.SelectAll();
             return true;
         }
+        if (keyData == Keys.F10)
+        {
+            _menuStrip.Focus();
+            _fileMenu.Select();
+            return true;
+        }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
     private void ApplyUiLanguage()
     {
         _profileLbl.Text = UiStrings.T(UiLang, "ProfileLbl");
-        _newProfileBtn.Text = UiStrings.T(UiLang, "ProfileNewBtn");
-        _manageProfilesBtn.Text = UiStrings.T(UiLang, "ProfileManageBtn");
+        _toolTip.SetToolTip(_newProfileBtn, UiStrings.T(UiLang, "ProfileNewBtn"));
         RefreshProfileCombo();
         _searchLbl.Text = UiStrings.T(UiLang, "Search");
-        _clearSearchBtn.Text = UiStrings.T(UiLang, "Clear");
+        _toolTip.SetToolTip(_clearSearchBtn, UiStrings.T(UiLang, "Clear"));
         _langLbl.Text = UiStrings.T(UiLang, "GameLang");
         _catLbl.Text = UiStrings.T(UiLang, "Category");
         _hideInfusionsChk.Text = UiStrings.T(UiLang, "HideInfusions");
         _hidePlaceholdersChk.Text = UiStrings.T(UiLang, "HidePlaceholders");
         UpdateBuildButtonText();
-        _openOutBtn.Text = UiStrings.T(UiLang, "OpenOutput");
-        _checkUpdatesBtn.Text = UiStrings.T(UiLang, "CheckUpdates");
-        _settingsBtn.Text = UiStrings.T(UiLang, "Settings");
 
-        _listView.Columns[0].Text = UiStrings.T(UiLang, "ColEdited");
+        _listView.Columns[0].Text = " ";
         _listView.Columns[1].Text = UiStrings.T(UiLang, "ColCategory");
         _listView.Columns[2].Text = UiStrings.T(UiLang, "ColId");
         _listView.Columns[3].Text = UiStrings.T(UiLang, "ColLinked");
@@ -777,12 +910,12 @@ public sealed class MainForm : Form
         ApplyMenuLanguage();
         ApplyReferenceLayout();
 
-        SelectUiLangInCombo(UiLang);
         RefreshCategoryCombo();
         UpdateEditedCounter();
 
         if (_selectedKey is null)
         {
+            _headerLbl.ForeColor = DarkTheme.FgMuted;
             _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
         }
         else if (_entryMap.TryGetValue(_selectedKey.Value, out var rec))
@@ -803,21 +936,40 @@ public sealed class MainForm : Form
         _listView.Invalidate();
     }
 
-    private void SelectUiLangInCombo(string uiCode)
+    private void FitListTextColumn()
     {
-        _suppressComboEvents = true;
-        int idx = 0;
-        for (int i = 0; i < Localization.Locales.Count; i++)
+        if (_listView.Columns.Count < 5 || _listView.ClientSize.Width <= 80)
+            return;
+        int w = _listView.ClientSize.Width - 6;
+        int c0 = 26;
+        int c2 = w < 560 ? 74 : 78;
+        int c1 = w < 560 ? 102 : 142;
+        int c3 = w < 560 ? 96 : 136;
+        int c4 = Math.Max(100, w - (c0 + c1 + c2 + c3));
+
+        _listView.BeginUpdate();
+        try
         {
-            if (string.Equals(Localization.Locales[i].Code, uiCode, StringComparison.OrdinalIgnoreCase))
-            {
-                idx = i;
-                break;
-            }
+            _listView.Columns[4].Width = c4;
+            _listView.Columns[0].Width = c0;
+            _listView.Columns[1].Width = c1;
+            _listView.Columns[2].Width = c2;
+            _listView.Columns[3].Width = c3;
         }
-        if (_uiLangCombo.Items.Count > 0)
-            _uiLangCombo.SelectedIndex = idx;
-        _suppressComboEvents = false;
+        finally
+        {
+            _listView.EndUpdate();
+        }
+        DarkTheme.SetScrollBarVisible(_listView, vertical: false, visible: false);
+    }
+
+    private void SyncListViewVerticalScrollBar()
+    {
+        if (!_listView.IsHandleCreated || _listView.IsDisposed)
+            return;
+        int visRows = Math.Max(1, (_listView.ClientSize.Height - 28) / 22);
+        if (_filteredEntries.Count <= visRows)
+            DarkTheme.SetScrollBarVisible(_listView, vertical: true, visible: false);
     }
 
     private void SelectGameLangInCombo(string langCode)
@@ -889,8 +1041,10 @@ public sealed class MainForm : Form
             _dirtyEditor = false;
             _dirtyLbl.Text = "";
             _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
-            _conflictInfoLbl.Visible = false;
-            _paramInfoLbl.Visible = false;
+            _headerLbl.ForeColor = DarkTheme.FgMuted;
+            _conflictBanner.Visible = false;
+            _paramBanner.Visible = false;
+            _tagWarnBanner.Visible = false;
             _origBox.Text = "";
             _refBox.Text = "";
             _suppressDirty = true;
@@ -1352,6 +1506,16 @@ public sealed class MainForm : Form
             _listView.EndUpdate();
         }
         _listView.Invalidate();
+        FitListTextColumn();
+        SyncListViewVerticalScrollBar();
+        if (_listView.IsHandleCreated && !_listView.IsDisposed)
+        {
+            _listView.BeginInvoke(() =>
+            {
+                FitListTextColumn();
+                SyncListViewVerticalScrollBar();
+            });
+        }
         UpdateStatusBar();
     }
 
@@ -1392,6 +1556,92 @@ public sealed class MainForm : Form
         else if (rec.Conflict is not null)
             item.ForeColor = DarkTheme.FgConflict;
         e.Item = item;
+    }
+
+    private void OnListDrawSubItem(object? sender, DrawListViewSubItemEventArgs e)
+    {
+        if (e.ItemIndex < 0 || e.ItemIndex >= _filteredEntries.Count)
+            return;
+
+        EntryRecord rec = _filteredEntries[e.ItemIndex];
+        bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
+        bool isEdited = isDeleted || GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
+        bool isSel = (e.ItemState & ListViewItemStates.Selected) != 0 || _listView.SelectedIndices.Contains(e.ItemIndex);
+
+        Color bg = isSel
+            ? DarkTheme.BgRowSelected
+            : (e.ItemIndex % 2 == 1 ? DarkTheme.BgRowAlt : DarkTheme.BgInput);
+        using (var bgBrush = new SolidBrush(bg))
+            e.Graphics.FillRectangle(bgBrush, e.Bounds);
+
+        using (var rowSepPen = new Pen(Color.FromArgb(18, 36, 60)))
+            e.Graphics.DrawLine(rowSepPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+
+        if (e.ColumnIndex == 0)
+        {
+            if (isSel)
+            {
+                using var selBar = new SolidBrush(DarkTheme.FgAccent);
+                e.Graphics.FillRectangle(selBar, e.Bounds.Left, e.Bounds.Top + 2, 3, Math.Max(4, e.Bounds.Height - 4));
+            }
+
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int cx = e.Bounds.Left + e.Bounds.Width / 2;
+            int cy = e.Bounds.Top + e.Bounds.Height / 2;
+            if (isDeleted)
+            {
+                using var p = new Pen(DarkTheme.FgDeleted, 1.7f);
+                e.Graphics.DrawLine(p, cx - 3, cy - 3, cx + 3, cy + 3);
+                e.Graphics.DrawLine(p, cx + 3, cy - 3, cx - 3, cy + 3);
+            }
+            else if (isEdited)
+            {
+                using var halo = new SolidBrush(Color.FromArgb(55, DarkTheme.FgEdited));
+                e.Graphics.FillEllipse(halo, cx - 5, cy - 5, 10, 10);
+                using var dot = new SolidBrush(DarkTheme.FgEdited);
+                e.Graphics.FillEllipse(dot, cx - 3, cy - 3, 6, 6);
+            }
+            else if (rec.Conflict is not null)
+            {
+                var pts = new[]
+                {
+                    new Point(cx, cy - 4),
+                    new Point(cx + 4, cy),
+                    new Point(cx, cy + 4),
+                    new Point(cx - 4, cy),
+                };
+                using var amb = new SolidBrush(DarkTheme.FgConflict);
+                e.Graphics.FillPolygon(amb, pts);
+            }
+            return;
+        }
+
+        Color fg;
+        Font f = _listFont;
+        TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+        switch (e.ColumnIndex)
+        {
+            case 1:
+                fg = isSel ? DarkTheme.FgText : DarkTheme.FgMuted;
+                flags |= TextFormatFlags.Left;
+                break;
+            case 2:
+                fg = isSel ? DarkTheme.FgAccent : DarkTheme.FgMuted;
+                f = _monoFont;
+                flags |= TextFormatFlags.Right;
+                break;
+            case 3:
+                fg = DarkTheme.FgAccent;
+                flags |= TextFormatFlags.Left;
+                break;
+            default:
+                fg = isDeleted ? DarkTheme.FgDeleted : (isEdited ? DarkTheme.FgEdited : (rec.Conflict is not null ? DarkTheme.FgConflict : DarkTheme.FgText));
+                flags |= TextFormatFlags.Left;
+                break;
+        }
+
+        var textBounds = Rectangle.Inflate(e.Bounds, -7, 0);
+        TextRenderer.DrawText(e.Graphics, e.SubItem?.Text ?? "", f, textBounds, fg, flags);
     }
 
     private void OnListSelectedIndexChanged(object? sender, EventArgs e)
@@ -1437,20 +1687,21 @@ public sealed class MainForm : Form
             title += $" — {rec.LinkedName}";
         if (!string.IsNullOrEmpty(rec.SourceLabel) && !string.Equals(rec.SourceLabel, "Vanilla", StringComparison.OrdinalIgnoreCase))
             title += $"  [{rec.SourceLabel}]";
+        _headerLbl.ForeColor = DarkTheme.FgText;
         _headerLbl.Text = title;
 
         if (rec.Conflict is not null)
         {
-            _conflictInfoLbl.Text = string.Format(
+            _conflictBanner.BannerText = string.Format(
                 UiStrings.T(UiLang, "ConflictBanner"),
                 rec.Conflict.PreviousMod,
                 rec.Conflict.WinnerMod);
-            _conflictInfoLbl.Visible = true;
+            _conflictBanner.Visible = true;
         }
         else
         {
-            _conflictInfoLbl.Text = "";
-            _conflictInfoLbl.Visible = false;
+            _conflictBanner.BannerText = "";
+            _conflictBanner.Visible = false;
         }
 
         ParamHintResult? regHint = (_regulation is not null && rec.Archive != SeamlessCoopLocale.ArchiveKey)
@@ -1458,13 +1709,13 @@ public sealed class MainForm : Form
             : null;
         if (regHint is not null)
         {
-            _paramInfoLbl.Text = $"⚙ {UiStrings.T(UiLang, "RegBannerPrefix")} [{_regulation!.SourceLabel}]: {regHint.Summary}";
-            _paramInfoLbl.Visible = true;
+            _paramBanner.BannerText = $"{UiStrings.T(UiLang, "RegBannerPrefix")} [{_regulation!.SourceLabel}]: {regHint.Summary}";
+            _paramBanner.Visible = true;
         }
         else
         {
-            _paramInfoLbl.Text = "";
-            _paramInfoLbl.Visible = false;
+            _paramBanner.BannerText = "";
+            _paramBanner.Visible = false;
         }
     }
 
@@ -1553,14 +1804,17 @@ public sealed class MainForm : Form
                     if (!_entryMap.TryGetValue((SeamlessCoopLocale.ArchiveKey, SeamlessCoopLocale.ItemsCategory, targetIdKey), out var targetRec))
                         continue;
                     any = true;
-                    var btn = new Button
+                    var btn = new PillButton
                     {
                         Text = UiStrings.GetTabLabel(tabKey, UiLang),
-                        UseMnemonic = false,
+                        Variant = PillVariant.TabChip,
+                        IsSelectedChip = targetRec.Key == rec.Key,
                         AutoSize = true,
-                        Margin = new Padding(0, 0, 6, 0),
+                        MinimumSize = new Size(76, 26),
+                        Padding = new Padding(10, 2, 10, 2),
+                        CornerRadius = 7,
+                        Margin = new Padding(0, 0, 6, 4),
                     };
-                    DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
                     var targetKey = targetRec.Key;
                     btn.Click += (_, _) => SelectEntryByKey(targetKey);
                     _relatedPanel.Controls.Add(btn);
@@ -1591,14 +1845,17 @@ public sealed class MainForm : Form
                 if (targetRec is null)
                     continue;
                 any = true;
-                var btn = new Button
+                var btn = new PillButton
                 {
                     Text = UiStrings.GetTabLabel(tabKey, UiLang),
-                    UseMnemonic = false,
+                    Variant = PillVariant.TabChip,
+                    IsSelectedChip = targetRec.Key == rec.Key,
                     AutoSize = true,
-                    Margin = new Padding(0, 0, 6, 0),
+                    MinimumSize = new Size(76, 26),
+                    Padding = new Padding(10, 2, 10, 2),
+                    CornerRadius = 7,
+                    Margin = new Padding(0, 0, 6, 4),
                 };
-                DarkTheme.StyleButton(btn, accent: targetRec.Key == rec.Key);
                 var targetKey = targetRec.Key;
                 btn.Click += (_, _) => SelectEntryByKey(targetKey);
                 _relatedPanel.Controls.Add(btn);
@@ -1634,14 +1891,22 @@ public sealed class MainForm : Form
     {
         if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
         {
-            _tagWarnLbl.Text = "";
+            _tagWarnBanner.BannerText = "";
+            _tagWarnBanner.Visible = false;
             return;
         }
 
         string cur = _editBox.Text.Replace("\r\n", "\n");
         var report = TextValidator.Validate(rec.OrigText, cur, UiLang, checkBracePlaceholders: rec.Archive == SeamlessCoopLocale.ArchiveKey);
-        _tagWarnLbl.ForeColor = report.HasCrashRisk ? DarkTheme.FgError : DarkTheme.FgWarn;
-        _tagWarnLbl.Text = string.Join(" | ", report.Issues.Select(i => i.Message));
+        if (report.Issues.Count == 0)
+        {
+            _tagWarnBanner.BannerText = "";
+            _tagWarnBanner.Visible = false;
+            return;
+        }
+        _tagWarnBanner.AccentColor = report.HasCrashRisk ? DarkTheme.FgError : DarkTheme.FgWarn;
+        _tagWarnBanner.BannerText = string.Join(" | ", report.Issues.Select(i => i.Message));
+        _tagWarnBanner.Visible = true;
     }
 
     private void SaveCurrentEntry()
@@ -1866,7 +2131,7 @@ public sealed class MainForm : Form
         if (_isUpdating)
             return;
 
-        _checkUpdatesBtn.Enabled = false;
+        _miCheckUpdates.Enabled = false;
         try
         {
             UpdateInfo? info = await UpdateService.CheckLatestReleaseAsync();
@@ -1911,7 +2176,7 @@ public sealed class MainForm : Form
 
             _isUpdating = true;
             _buildBtn.Enabled = false;
-            _settingsBtn.Enabled = false;
+            _miSettings.Enabled = false;
             Cursor = Cursors.WaitCursor;
             _statusLbl.Text = UiStrings.T(UiLang, "UpdatingStatus");
 
@@ -1942,9 +2207,9 @@ public sealed class MainForm : Form
         {
             if (!IsDisposed && !_isUpdating)
             {
-                _checkUpdatesBtn.Enabled = true;
+                _miCheckUpdates.Enabled = true;
                 _buildBtn.Enabled = true;
-                _settingsBtn.Enabled = true;
+                _miSettings.Enabled = true;
                 Cursor = Cursors.Default;
             }
         }
@@ -1982,14 +2247,16 @@ public sealed class MainForm : Form
         _miSettings.Text = UiStrings.T(UiLang, "Settings");
         _miExit.Text = UiStrings.T(UiLang, "MenuExit");
 
-        _miSave.Text = UiStrings.T(UiLang, "SaveBtn");
         _miUndo.Text = UiStrings.T(UiLang, "MenuUndo");
         _miRedo.Text = UiStrings.T(UiLang, "MenuRedo");
         _miFindReplace.Text = UiStrings.T(UiLang, "MenuFindReplace");
         _miReviewDiff.Text = UiStrings.T(UiLang, "MenuReviewDiff");
         _miAddEntry.Text = UiStrings.T(UiLang, "MenuAddEntry");
         _miDeleteEntry.Text = UiStrings.T(UiLang, "MenuDeleteEntry");
-        _miResetEntry.Text = UiStrings.T(UiLang, "ResetBtn");
+
+        _miUiLang.Text = UiStrings.T(UiLang, "MenuUiLang");
+        foreach (var (code, item) in _uiLangItems)
+            item.Checked = string.Equals(code, UiLang, StringComparison.OrdinalIgnoreCase);
 
         _miRefLang.Text = UiStrings.T(UiLang, "MenuRefLang");
         _miRefOff.Text = UiStrings.T(UiLang, "MenuRefOff");
@@ -2015,7 +2282,7 @@ public sealed class MainForm : Form
     {
         bool showRef = _referenceMap.Count > 0 && !string.IsNullOrWhiteSpace(_cfg.ReferenceLanguage);
         _refLbl.Visible = showRef;
-        _refBox.Visible = showRef;
+        _refHost.Visible = showRef;
         if (showRef)
         {
             _refLbl.Text = string.Format(UiStrings.T(UiLang, "RefLabel"), _cfg.ReferenceLanguage);
@@ -2879,8 +3146,9 @@ public sealed class MainForm : Form
         {
             _selectedKey = null;
             _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
-            _conflictInfoLbl.Visible = false;
-            _paramInfoLbl.Visible = false;
+            _headerLbl.ForeColor = DarkTheme.FgMuted;
+            _conflictBanner.Visible = false;
+            _paramBanner.Visible = false;
             _relatedPanel.Visible = false;
             _syncCopiesChk.Visible = false;
             _origBox.Text = "";
@@ -2942,5 +3210,17 @@ public sealed class MainForm : Form
         {
             RefreshProfileCombo();
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _monoFont.Dispose();
+            _listFont.Dispose();
+            _semiboldFont.Dispose();
+            _toolTip.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "削除",
     "ProfileSwitchBtn": "切り替え",
     "ProfileDeleteConfirm": "プロファイル「{0}」と保存された編集内容を完全に削除しますか？",
-    "ProfileNameInvalid": "重複しない空でないプロファイル名を入力してください。"
+    "ProfileNameInvalid": "重複しない空でないプロファイル名を入力してください。",
+    "MenuUiLang": "表示言語"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名前",

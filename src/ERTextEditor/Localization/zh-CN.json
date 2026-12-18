@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "删除",
     "ProfileSwitchBtn": "切换到选中项",
     "ProfileDeleteConfirm": "永久删除配置文件“{0}”及其所有已保存的修改？",
-    "ProfileNameInvalid": "请输入非空且不重复的配置名称。"
+    "ProfileNameInvalid": "请输入非空且不重复的配置名称。",
+    "MenuUiLang": "界面语言"
   },
   "fmg": {
     "WeaponName.fmg": "武器 — 名称",

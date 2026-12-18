@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "삭제",
     "ProfileSwitchBtn": "전환",
     "ProfileDeleteConfirm": "프로필 \"{0}\"과(와) 저장된 모든 수정 사항을 영구적으로 삭제할까요?",
-    "ProfileNameInvalid": "비어 있지 않고 중복되지 않는 프로필 이름을 입력하세요."
+    "ProfileNameInvalid": "비어 있지 않고 중복되지 않는 프로필 이름을 입력하세요.",
+    "MenuUiLang": "인터페이스 언어"
   },
   "fmg": {
     "WeaponName.fmg": "무기 — 이름",

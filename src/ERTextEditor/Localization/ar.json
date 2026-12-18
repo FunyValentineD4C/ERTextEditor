@@ -157,7 +157,8 @@
     "ProfileDeleteBtn": "حذف",
     "ProfileSwitchBtn": "التبديل إلى المحدد",
     "ProfileDeleteConfirm": "هل تريد حذف الملف الشخصي \"{0}\" وجميع تعديلاته نهائياً؟",
-    "ProfileNameInvalid": "أدخل اسماً غير فارغ وفريداً للملف الشخصي."
+    "ProfileNameInvalid": "أدخل اسماً غير فارغ وفريداً للملف الشخصي.",
+    "MenuUiLang": "لغة الواجهة"
   },
   "fmg": {
     "WeaponName.fmg": "الأسلحة — الأسماء",

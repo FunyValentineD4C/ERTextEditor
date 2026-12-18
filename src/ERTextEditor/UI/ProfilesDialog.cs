@@ -175,6 +175,7 @@ public sealed class ProfilesDialog : Form
         _list.BackColor = DarkTheme.BgInput;
         _list.ForeColor = DarkTheme.FgText;
         _list.BorderStyle = BorderStyle.FixedSingle;
+        DarkTheme.EnableDarkListViewHeader(_list);
         _list.Columns.Add(UiStrings.T(_uiLang, "ProfileColActive"), 34, HorizontalAlignment.Center);
         _list.Columns.Add(UiStrings.T(_uiLang, "ProfileColName"), 240);
         _list.Columns.Add(UiStrings.T(_uiLang, "ProfileColEdits"), 165);
