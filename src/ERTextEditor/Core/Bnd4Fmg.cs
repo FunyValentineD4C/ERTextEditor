@@ -154,6 +154,29 @@ public static class Bnd4Fmg
         return result;
     }
 
+    public static Dictionary<string, byte[]> LoadRawEntries(
+        byte[] rawArchiveBytes,
+        OodleNative? oodle,
+        IReadOnlySet<string>? fileNameFilter = null)
+    {
+        byte[] bnd = DcxCodec.Decompress(rawArchiveBytes, oodle, out _);
+        var layout = new Bnd4Layout(bnd);
+        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < layout.FileCount; i++)
+        {
+            var (compSize, dataOffset, _, fname) = layout.ReadEntryHeader(bnd, i);
+            if (fileNameFilter is not null && !fileNameFilter.Contains(fname))
+                continue;
+            if (dataOffset < 0 || compSize < 0 || dataOffset + compSize > bnd.Length)
+                throw new InvalidDataException($"BND4 entry '{fname}' points outside archive bounds.");
+
+            byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
+            result[fname] = UnwrapInnerDcxIfNeeded(blob, oodle, out _);
+        }
+        return result;
+    }
+
     public static Dictionary<int, string> ParseFmg(ReadOnlySpan<byte> data)
     {
         var result = new Dictionary<int, string>();
@@ -313,7 +336,8 @@ public static class Bnd4Fmg
         Dictionary<string, Dictionary<int, string>> fmgOverrides,
         OodleNative? oodle,
         bool preferKrak,
-        bool ignoreMissingFmgs = false)
+        bool ignoreMissingFmgs = false,
+        Dictionary<string, HashSet<int>>? fmgDeletions = null)
     {
         byte[] bnd = DcxCodec.Decompress(srcRawDcx, oodle, out string srcAlgo);
         var layout = new Bnd4Layout(bnd);
@@ -327,6 +351,14 @@ public static class Bnd4Fmg
         var remaining = new HashSet<string>(
             fmgOverrides.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key),
             StringComparer.OrdinalIgnoreCase);
+        if (fmgDeletions is not null)
+        {
+            foreach (var kv in fmgDeletions)
+            {
+                if (kv.Value.Count > 0)
+                    remaining.Add(kv.Key);
+            }
+        }
 
         for (int i = 0; i < layout.FileCount; i++)
         {
@@ -336,15 +368,30 @@ public static class Bnd4Fmg
 
             byte[] blob = bnd.AsSpan((int)dataOffset, (int)compSize).ToArray();
 
-            if (TryGetIgnoreCase(fmgOverrides, fname, out var ovMap) && ovMap.Count > 0)
+            bool hasOv = TryGetIgnoreCase(fmgOverrides, fname, out var ovMap) && ovMap.Count > 0;
+            bool hasDel = fmgDeletions is not null && TryGetIgnoreCase(fmgDeletions, fname, out var delSet) && delSet.Count > 0;
+
+            if (hasOv || hasDel)
             {
                 remaining.Remove(fname);
                 byte[] unwrapped = UnwrapInnerDcxIfNeeded(blob, oodle, out string? innerAlgo);
                 var fmg = ParseFmg(unwrapped);
-                foreach (var (tid, newTxt) in ovMap)
+                if (hasOv)
                 {
-                    fmg[tid] = newTxt;
-                    applied++;
+                    foreach (var (tid, newTxt) in ovMap)
+                    {
+                        fmg[tid] = newTxt;
+                        applied++;
+                    }
+                }
+                if (hasDel)
+                {
+                    TryGetIgnoreCase(fmgDeletions!, fname, out var delTargets);
+                    foreach (int delTid in delTargets!)
+                    {
+                        if (fmg.Remove(delTid))
+                            applied++;
+                    }
                 }
                 byte[] built = BuildFmg(fmg, unwrapped);
                 blob = RewrapInnerDcxIfNeeded(built, innerAlgo, oodle);
@@ -398,12 +445,28 @@ public static class Bnd4Fmg
             {
                 byte[] unwrapped = UnwrapInnerDcxIfNeeded(rtMap[fn], oodle, out _);
                 var parsed = ParseFmg(unwrapped);
-                TryGetIgnoreCase(fmgOverrides, fn, out var expectedMap);
-                foreach (var (tid, expected) in expectedMap!)
+                HashSet<int>? delCheck = null;
+                if (fmgDeletions is not null)
+                    TryGetIgnoreCase(fmgDeletions, fn, out delCheck);
+
+                if (TryGetIgnoreCase(fmgOverrides, fn, out var expectedMap))
                 {
-                    string normExpected = expected.Contains('\0') ? expected.Replace("\0", "") : expected;
-                    if (!parsed.TryGetValue(tid, out string? actual) || actual != normExpected)
-                        throw new InvalidDataException($"Round-trip verification failed for {fn}#{tid}.");
+                    foreach (var (tid, expected) in expectedMap)
+                    {
+                        if (delCheck is not null && delCheck.Contains(tid))
+                            continue;
+                        string normExpected = expected.Contains('\0') ? expected.Replace("\0", "") : expected;
+                        if (!parsed.TryGetValue(tid, out string? actual) || actual != normExpected)
+                            throw new InvalidDataException($"Round-trip verification failed for {fn}#{tid}.");
+                    }
+                }
+                if (delCheck is not null)
+                {
+                    foreach (int delTid in delCheck)
+                    {
+                        if (parsed.ContainsKey(delTid))
+                            throw new InvalidDataException($"Round-trip deletion check failed for {fn}#{delTid}.");
+                    }
                 }
             }
         }
@@ -486,10 +549,10 @@ public static class Bnd4Fmg
         }
     }
 
-    private static bool TryGetIgnoreCase(
-        Dictionary<string, Dictionary<int, string>> dict,
+    private static bool TryGetIgnoreCase<T>(
+        Dictionary<string, T> dict,
         string key,
-        out Dictionary<int, string> value)
+        out T value)
     {
         if (dict.TryGetValue(key, out value!))
             return true;
@@ -501,7 +564,7 @@ public static class Bnd4Fmg
                 return true;
             }
         }
-        value = null!;
+        value = default!;
         return false;
     }
 }

@@ -29,17 +29,67 @@ internal static class Program
             });
         }
 
+        DiagnosticLogger.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+        {
+            var cfg = TryLoadConfigSafe();
+            DiagnosticLogger.Crash("UIThread", e.Exception);
+            string dumpPath = DiagnosticLogger.WriteCrashDump("UIThread", e.Exception, cfg);
+            string uiLang = cfg?.UiLanguage ?? "en";
+            try
+            {
+                string title = UiStrings.T(uiLang, "CrashDialogTitle");
+                string msg = string.Format(
+                    UiStrings.T(uiLang, "CrashDialogMsg"),
+                    e.Exception.Message,
+                    string.IsNullOrWhiteSpace(dumpPath) ? DiagnosticLogger.CurrentLogPath : dumpPath);
+                MessageBox.Show(msg, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch
+            {
+                MessageBox.Show(e.Exception.ToString(), "ERTextEditor Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                DiagnosticLogger.Crash("AppDomain", ex);
+                DiagnosticLogger.WriteCrashDump("AppDomain", ex, TryLoadConfigSafe());
+            }
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            DiagnosticLogger.Error("UnobservedTask", "Unobserved background task exception", e.Exception);
+            e.SetObserved();
+        };
+
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
         return 0;
     }
 
-    private static int RunHeadlessBuild()
+    private static AppConfig? TryLoadConfigSafe()
     {
         try
         {
+            return ModProject.LoadConfig();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static int RunHeadlessBuild()
+    {
+        DiagnosticLogger.Initialize();
+        try
+        {
             var cfg = ModProject.LoadConfig();
-            var overrides = ModProject.LoadOverrides(cfg.Language);
+            DiagnosticLogger.Action("HeadlessBuild", $"Starting build: lang={cfg.Language}, comp={cfg.Compression}, profile={cfg.ActiveProfile}");
+            var overrides = ModProject.LoadOverrides(cfg.Language, cfg.ActiveProfile);
             string? gameDir = GameLocator.FindGameDirectory(cfg.GameDir);
             using var oodle = OodleNative.TryLoad(GameLocator.FindOodleDll(gameDir));
             Bhd5Reader? bhd5 = (gameDir is not null && GameLocator.IsValidGameDirectory(gameDir))
@@ -51,10 +101,12 @@ internal static class Program
             {
                 Console.WriteLine($"Built {s.ArchiveKey}: {s.AppliedCount} edit(s) [{s.SourceAlgo} -> {s.OutputAlgo}], layers={s.MergedLayerCount}, bytes={s.ByteSize}, path={s.OutputPath}");
             }
+            DiagnosticLogger.Info("HeadlessBuild", $"Completed build: archives={summaries.Count}");
             return 0;
         }
         catch (Exception ex)
         {
+            DiagnosticLogger.Error("HeadlessBuild", "Headless build failed", ex);
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
@@ -217,7 +269,19 @@ internal static class Program
             Console.WriteLine($"Validated Seamless Co-op locale: dir={scDir}, keys={scLoaded.Entries.Count}, MODGOODSNAME_HOSTINGITEM='{origPot}', builtBytes={scBuilt.ByteSize}");
         }
 
-        // 7. End-to-end KRAK build + round-trip
+        // 7. Stage 2 checks: EditHistory, Add/Delete IDs, CSV/XML/JSON round-trip, & TranslationHelper
+        VerifyStage2Features(bhd5, oodle, gameDir, outDir);
+
+        // 7b. DiagnosticLogger checks: rotation, privacy redaction, crash dump, and report export
+        VerifyDiagnostics(outDir, gameDir, modDir);
+
+        // 7c. Stage 3 checks: regulation.bin read-only decryption, param hints, reverse links, and unnamed ID audit
+        VerifyStage3Regulation(bhd5, oodle, gameDir, modDir);
+
+        // 7d. Profiles & v1.3.0 migration checks
+        VerifyProfilesAndMigration(outDir);
+
+        // 8. End-to-end KRAK build + round-trip
         var cfg = new AppConfig
         {
             GameDir = gameDir,
@@ -240,6 +304,305 @@ internal static class Program
 
         Console.WriteLine("SELF-TEST PASSED");
         return 0;
+    }
+
+    private static void VerifyStage2Features(Bhd5Reader bhd5, OodleNative oodle, string gameDir, string outDir)
+    {
+        // 1. EditHistory Undo / Redo
+        var hist = new EditHistory();
+        hist.Push(new EditBatch("Test", new List<EditAtom>
+        {
+            new("item", "WeaponName.fmg", "9040000", null, "A", false, false),
+        }));
+        if (!hist.CanUndo || hist.CanRedo)
+            throw new InvalidOperationException("EditHistory initial state wrong.");
+        var popped = hist.PopUndo() ?? throw new InvalidOperationException("PopUndo returned null.");
+        if (popped.Changes[0].NewOverride != "A" || hist.CanUndo || !hist.CanRedo)
+            throw new InvalidOperationException("EditHistory PopUndo state wrong.");
+        var redone = hist.PopRedo() ?? throw new InvalidOperationException("PopRedo returned null.");
+        if (redone.Changes[0].NewOverride != "A" || !hist.CanUndo || hist.CanRedo)
+            throw new InvalidOperationException("EditHistory PopRedo state wrong.");
+
+        // 2. Bnd4Fmg Add ID + Delete ID round-trip
+        byte[] fmgV1 = BuildSyntheticFmgV1(new Dictionary<int, string> { [100] = "ToDelete", [200] = "Keep" });
+        byte[] rawBnd = BuildSyntheticBnd4AsciiLongOffsets("TestTable.fmg", fmgV1);
+        var patchRes = Bnd4Fmg.PatchMsgBnd(
+            rawBnd,
+            new Dictionary<string, Dictionary<int, string>> { ["TestTable.fmg"] = new() { [99000000] = "AddedWeapon" } },
+            oodle,
+            preferKrak: true,
+            fmgDeletions: new Dictionary<string, HashSet<int>> { ["TestTable.fmg"] = new() { 100 } });
+        var reparsed = Bnd4Fmg.LoadArchiveFmgs(patchRes.OutputBytes, oodle);
+        if (reparsed["TestTable.fmg"].ContainsKey(100) ||
+            reparsed["TestTable.fmg"][200] != "Keep" ||
+            reparsed["TestTable.fmg"][99000000] != "AddedWeapon")
+        {
+            throw new InvalidDataException("Stage-2 Add/Delete ID round-trip failed.");
+        }
+
+        // 3. ImportExportService JSON, multi-line/quoted CSV, & WitchyBND XML
+        string ioDir = Path.Combine(outDir, "_io_stage2");
+        Directory.CreateDirectory(ioDir);
+
+        var ov = new OverridesDocument();
+        ov.Item["WeaponName.fmg"] = new() { ["9040000"] = "Quoted \"Katana\", Line1\nLine2" };
+        ov.SetDeleted("menu", "GR_MenuText.fmg", "131104", true);
+        string jsonPath = Path.Combine(ioDir, "test.json");
+        ImportExportService.ExportJson(jsonPath, ov);
+        var ovIn = ImportExportService.ImportJson(jsonPath);
+        if (ovIn.Item["WeaponName.fmg"]["9040000"] != "Quoted \"Katana\", Line1\nLine2" || !ovIn.IsDeleted("menu", "GR_MenuText.fmg", "131104"))
+            throw new InvalidDataException("JSON import/export round-trip failed.");
+
+        string csvPath = Path.Combine(ioDir, "test.csv");
+        ImportExportService.ExportCsv(csvPath, new[]
+        {
+            ("item", "WeaponName.fmg", "9040000", "Rivers of Blood", "Quoted \"Katana\", Line1\nLine2"),
+        });
+        var csvIn = ImportExportService.ImportCsv(csvPath);
+        if (csvIn.Count != 1 || csvIn[0].EditedText != "Quoted \"Katana\", Line1\nLine2")
+            throw new InvalidDataException("CSV multi-line/quote round-trip failed.");
+
+        string xmlDir = Path.Combine(ioDir, "xml");
+        ImportExportService.ExportWitchyXmlFolder(xmlDir, new Dictionary<string, Dictionary<int, string>>
+        {
+            ["WeaponName.fmg"] = new() { [9040000] = "XML Katana", [999] = "%null%" },
+        });
+        var (xmlFmgName, xmlEntries) = ImportExportService.ImportWitchyXmlFile(Path.Combine(xmlDir, "WeaponName.fmg.xml"));
+        if (xmlFmgName != "WeaponName.fmg" || xmlEntries[9040000] != "XML Katana" || xmlEntries.ContainsKey(999))
+            throw new InvalidDataException("WitchyBND XML round-trip failed.");
+
+        // 4. TranslationHelper reference map & missing ID detection
+        var refCfg = new AppConfig { GameDir = gameDir, Language = "rusru", ReferenceLanguage = "engus" };
+        var refMap = TranslationHelper.LoadReferenceMap(refCfg, bhd5, oodle, "engus", gameDir);
+        if (!refMap.TryGetValue(("item", "WeaponName.fmg", "9040000"), out string? refRivers) || refRivers != "Rivers of Blood")
+            throw new InvalidDataException("TranslationHelper.LoadReferenceMap missing engus Rivers of Blood.");
+
+        var syntheticTarget = new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["item"] = new MergedArchive
+            {
+                ArchiveKey = "item",
+                OutputFileName = "item_dlc02.msgbnd.dcx",
+                TemplateRawBytes = Array.Empty<byte>(),
+                TemplateAlgo = "KRAK",
+                Fmgs = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["WeaponName.fmg"] = new Dictionary<int, string>(),
+                },
+                ChangedFromTemplate = new(),
+                EntrySources = new(),
+                Conflicts = new(),
+                ActiveLayers = new(),
+            },
+        };
+        var missing = TranslationHelper.FindMissingIdsFromLanguage(refCfg, bhd5, oodle, "engus", syntheticTarget, new OverridesDocument());
+        if (!missing.Any(m => m.FmgName == "WeaponName.fmg" && m.Tid == 9040000 && m.EnglishText == "Rivers of Blood"))
+            throw new InvalidDataException("TranslationHelper.FindMissingIdsFromLanguage failed to detect missing WeaponName#9040000.");
+
+        Console.WriteLine("Validated Stage 2: EditHistory, Add/Delete IDs, JSON/CSV/WitchyXML I/O, and TranslationHelper.");
+    }
+
+    private static void VerifyStage3Regulation(Bhd5Reader bhd5, OodleNative oodle, string gameDir, string modDir)
+    {
+        var reg = RegulationReader.TryLoad(modDir, gameDir, oodle)
+            ?? throw new InvalidOperationException("Failed to load regulation.bin in Stage 3 self-test.");
+        if (reg.TotalIndexedRows <= 10000)
+            throw new InvalidDataException($"Unexpected low TotalIndexedRows={reg.TotalIndexedRows}");
+        if (!string.IsNullOrWhiteSpace(modDir) && File.Exists(Path.Combine(gameDir, "regulation.bin")) && !reg.HasVanillaComparison)
+            throw new InvalidOperationException("Expected HasVanillaComparison=true when both mod and vanilla regulation.bin exist.");
+
+        var wHint = reg.GetHint("WeaponName.fmg", 9040000, (fmg, id) => fmg == "ArtsName.fmg" && id == 1177 ? "Corpse Piler" : null)
+            ?? throw new InvalidOperationException("Missing WeaponName#9040000 hint.");
+        if (!wHint.Summary.Contains("Katana", StringComparison.Ordinal) ||
+            !wHint.Summary.Contains("1177", StringComparison.Ordinal) ||
+            !wHint.Summary.Contains("Corpse Piler", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"Unexpected WeaponName#9040000 hint: {wHint.Summary}");
+        }
+
+        if (reg.GetHint("WeaponName_dlc02.fmg", 9040000) is null)
+            throw new InvalidOperationException("Expected DLC02 weapon hint lookup to normalize to base table.");
+
+        var effHint = reg.GetHint("WeaponEffect.fmg", 6501, (fmg, id) => fmg == "WeaponName.fmg" && id == 1040000 ? "BanditKnife" : null)
+            ?? throw new InvalidOperationException("Expected reverse WeaponEffect#6501 link to weapons.");
+        if (!effHint.Summary.Contains("BanditKnife", StringComparison.Ordinal) || !effHint.Summary.Contains("1040000", StringComparison.Ordinal))
+            throw new InvalidDataException($"Unexpected WeaponEffect#6501 hint: {effHint.Summary}");
+
+        if (reg.NpcNameGroupCount <= 300)
+            throw new InvalidDataException($"Unexpected low NpcNameGroupCount={reg.NpcNameGroupCount}");
+
+        var vanillaReg = RegulationReader.TryLoad("", gameDir, oodle)
+            ?? throw new InvalidOperationException("Expected vanilla regulation.bin to load.");
+        if (vanillaReg.TotalIndexedRows <= 5000)
+            throw new InvalidDataException($"Unexpected low vanilla TotalIndexedRows={vanillaReg.TotalIndexedRows}");
+
+        var itemMerged = ModProject.LoadMergedArchive(new AppConfig { GameDir = gameDir, ModOverlayDir = modDir, Language = "rusru" }, bhd5, oodle, "rusru", "item")
+            ?? throw new InvalidDataException("Missing item archive for unnamed param check.");
+        var unnamed = reg.FindUnnamedParamEntries(
+            new Dictionary<string, MergedArchive>(StringComparer.OrdinalIgnoreCase) { ["item"] = itemMerged },
+            new OverridesDocument());
+
+        if (RegulationReader.TryLoad(@"Z:\nonexistent_dir_xyz", @"Z:\nonexistent_dir_xyz", oodle) is not null)
+            throw new InvalidOperationException("Expected null when regulation.bin paths do not exist.");
+
+        Console.WriteLine($"Validated Stage 3: regulation.bin ({reg.SourceLabel}, rows={reg.TotalIndexedRows:N0}, npcGroups={reg.NpcNameGroupCount}, unnamed={unnamed.Count}), param hints, reverse links, and fallback safety.");
+    }
+
+    private static void VerifyProfilesAndMigration(string outDir)
+    {
+        string profTestRoot = Path.Combine(outDir, "_profiles_test");
+        if (Directory.Exists(profTestRoot))
+            Directory.Delete(profTestRoot, recursive: true);
+        Directory.CreateDirectory(profTestRoot);
+
+        // Simulate v1.3.0 legacy root overrides files before profiles existed
+        var legacyRu = new OverridesDocument();
+        legacyRu.Item["WeaponName.fmg"] = new() { ["9040000"] = "Легаси Реки" };
+        File.WriteAllText(
+            Path.Combine(profTestRoot, "overrides_rusru.json"),
+            System.Text.Json.JsonSerializer.Serialize(legacyRu));
+
+        var legacyEn = new OverridesDocument();
+        legacyEn.Menu["GR_MenuText.fmg"] = new() { ["131104"] = "LEGACY DIED" };
+        File.WriteAllText(
+            Path.Combine(profTestRoot, "overrides_engus.json"),
+            System.Text.Json.JsonSerializer.Serialize(legacyEn));
+
+        var manifest = ProfileManager.InitializeAndMigrate(baseDirOverride: profTestRoot);
+        if (manifest.ActiveProfile != ProfileManager.DefaultProfileId || manifest.Profiles.Count != 1)
+            throw new InvalidOperationException("Expected initial profile manifest with Default active.");
+
+        // Both legacy files migrated to Default, and original root files preserved intact
+        if (!File.Exists(Path.Combine(profTestRoot, "overrides_rusru.json")))
+            throw new InvalidOperationException("Migration should preserve legacy root overrides as backup.");
+        var loadedRu = ModProject.LoadOverrides("rusru", ProfileManager.DefaultProfileId, profTestRoot);
+        var loadedEn = ModProject.LoadOverrides("engus", ProfileManager.DefaultProfileId, profTestRoot);
+        if (loadedRu.Item["WeaponName.fmg"]["9040000"] != "Легаси Реки" || loadedEn.Menu["GR_MenuText.fmg"]["131104"] != "LEGACY DIED")
+            throw new InvalidDataException("Migrated v1.3.0 overrides mismatch.");
+
+        // Idempotency check: newer edit in Default must NOT be overwritten by legacy file on 2nd init
+        loadedRu.Item["WeaponName.fmg"]["9040000"] = "Обновлённый Дефолт";
+        ModProject.SaveOverrides("rusru", loadedRu, ProfileManager.DefaultProfileId, profTestRoot);
+        ProfileManager.InitializeAndMigrate(baseDirOverride: profTestRoot);
+        if (ModProject.LoadOverrides("rusru", ProfileManager.DefaultProfileId, profTestRoot).Item["WeaponName.fmg"]["9040000"] != "Обновлённый Дефолт")
+            throw new InvalidOperationException("Second InitializeAndMigrate overwrote Default profile.");
+
+        // Create empty profile -> 0 edits
+        var clean = ProfileManager.CreateProfile("Чистый", cloneFromProfileId: null, baseDirOverride: profTestRoot);
+        if (ModProject.LoadOverrides("rusru", clean.Id, profTestRoot).CountAll() != 0)
+            throw new InvalidOperationException("Clean profile must start empty.");
+
+        // Clone profile -> inherits all languages independently
+        var cloned = ProfileManager.CreateProfile("Альт Вариант", cloneFromProfileId: ProfileManager.DefaultProfileId, baseDirOverride: profTestRoot);
+        var clonedRu = ModProject.LoadOverrides("rusru", cloned.Id, profTestRoot);
+        if (clonedRu.Item["WeaponName.fmg"]["9040000"] != "Обновлённый Дефолт")
+            throw new InvalidOperationException("Cloned profile missing copied rusru edits.");
+        clonedRu.Item["WeaponName.fmg"]["9040000"] = "Только в клоне";
+        ModProject.SaveOverrides("rusru", clonedRu, cloned.Id, profTestRoot);
+        if (ModProject.LoadOverrides("rusru", ProfileManager.DefaultProfileId, profTestRoot).Item["WeaponName.fmg"]["9040000"] != "Обновлённый Дефолт")
+            throw new InvalidOperationException("Editing cloned profile leaked into Default profile.");
+
+        // Rename, Switch, Delete + guard against deleting last profile
+        ProfileManager.RenameProfile(clean.Id, "Второй", profTestRoot);
+        ProfileManager.SetActiveProfile(cloned.Id, profTestRoot);
+        if (ProfileManager.GetActiveProfile(profTestRoot).Id != cloned.Id)
+            throw new InvalidOperationException("SetActiveProfile failed.");
+
+        string afterDel1 = ProfileManager.DeleteProfile(cloned.Id, profTestRoot);
+        if (afterDel1 == cloned.Id)
+            throw new InvalidOperationException("DeleteProfile left deleted profile active.");
+        ProfileManager.DeleteProfile(clean.Id, profTestRoot);
+
+        bool threwLast = false;
+        try { ProfileManager.DeleteProfile(ProfileManager.DefaultProfileId, profTestRoot); }
+        catch (InvalidOperationException) { threwLast = true; }
+        if (!threwLast)
+            throw new InvalidOperationException("Must prevent deleting the last remaining profile.");
+
+        Console.WriteLine("Validated Profiles: v1.3.0 legacy migration, create/clone/rename/switch/delete isolation.");
+    }
+
+    private static void VerifyDiagnostics(string outDir, string gameDir, string modDir)
+    {
+        string diagRoot = Path.Combine(outDir, "_diag_test");
+        if (Directory.Exists(diagRoot))
+            Directory.Delete(diagRoot, recursive: true);
+
+        DiagnosticLogger.Initialize(diagRoot);
+        DiagnosticLogger.Info("SelfTest", "Session 1 startup check");
+        DiagnosticLogger.Initialize(diagRoot);
+        if (!File.Exists(DiagnosticLogger.PreviousLogPath))
+            throw new InvalidOperationException("Expected ERTextEditor.prev.log after second Initialize().");
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
+        string samplePrivatePath = Path.Combine(userProfile, "SecretDocs", "test.txt");
+        DiagnosticLogger.Info("SelfTest", $"Info probe path: {samplePrivatePath}");
+        DiagnosticLogger.Action("SelfTest", "Action probe triggered");
+        DiagnosticLogger.Warn("SelfTest", "Warning probe triggered");
+        DiagnosticLogger.Error("SelfTest", $"Error near {samplePrivatePath}", new InvalidOperationException("Synthetic test exception"));
+
+        string dumpPath = DiagnosticLogger.WriteCrashDump(
+            "SelfTest",
+            new InvalidOperationException($"Synthetic crash test at {samplePrivatePath}"),
+            new AppConfig { GameDir = gameDir, ModOverlayDir = modDir, Language = "rusru", UiLanguage = "en" });
+        if (string.IsNullOrWhiteSpace(dumpPath) || !File.Exists(dumpPath))
+            throw new InvalidOperationException("Expected WriteCrashDump to create crash dump file.");
+        string dumpText = File.ReadAllText(dumpPath);
+        if (!dumpText.Contains("Synthetic crash test", StringComparison.Ordinal))
+            throw new InvalidDataException("Crash dump missing expected exception message.");
+
+        var diagCfg = new AppConfig
+        {
+            GameDir = gameDir,
+            ModOverlayDir = modDir,
+            OutputDir = outDir,
+            Language = "rusru",
+            UiLanguage = "en",
+            ReferenceLanguage = "engus",
+        };
+        var diagOv = new OverridesDocument();
+        diagOv.Item["WeaponName.fmg"] = new Dictionary<string, string> { ["9040000"] = "SecretUserEditShouldNotLeakInReport" };
+        var snapshot = new DiagnosticWorkspaceSnapshot
+        {
+            TotalEntries = 47000,
+            FilteredEntries = 100,
+            PresentFmgCount = 39,
+            SourcesDesc = "Vanilla Data0.bdt + Reforged",
+            OodleLoaded = true,
+            OodleCanCompress = true,
+            Bhd5Loaded = true,
+            ConflictCount = 1,
+            ConflictSamples = new List<string> { "EventTextForTalk.fmg #100 (mod vs zz_NightreignRevive)" },
+            ValidationIssueSamples = new List<string> { "WeaponName.fmg #9040000: Warning sample" },
+        };
+
+        string reportPath = Path.Combine(diagRoot, "test_report.txt");
+        DiagnosticLogger.ExportReport(reportPath, diagCfg, diagOv, snapshot);
+        string report = File.ReadAllText(reportPath);
+
+        foreach (string header in new[]
+        {
+            "=== 1. ENVIRONMENT ===",
+            "=== 2. CONFIGURATION",
+            "=== 3. FILESYSTEM & ARCHIVE PROBE ===",
+            "=== 4. WORKSPACE & OVERRIDES SUMMARY ===",
+            "=== 5. LATEST CRASH DUMP ===",
+            "=== 6. PREVIOUS SESSION LOG ===",
+            "=== 7. CURRENT SESSION LOG ===",
+        })
+        {
+            if (!report.Contains(header, StringComparison.Ordinal))
+                throw new InvalidDataException($"Diagnostic report missing section: {header}");
+        }
+
+        if (report.Contains("SecretUserEditShouldNotLeakInReport", StringComparison.Ordinal))
+            throw new InvalidDataException("Diagnostic report should not dump raw override text values.");
+        if (!report.Contains("%USERPROFILE%", StringComparison.Ordinal))
+            throw new InvalidDataException("Diagnostic report missing redacted %USERPROFILE% marker.");
+        if (userProfile.Length > 3 && report.Contains(userProfile, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Diagnostic report leaked unredacted UserProfile path.");
+
+        Console.WriteLine("Validated DiagnosticLogger: rotation, path redaction, crash dump, and report export.");
     }
 
     private static void VerifySyntheticBnd4Variants(OodleNative oodle)

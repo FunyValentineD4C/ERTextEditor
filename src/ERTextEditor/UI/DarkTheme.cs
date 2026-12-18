@@ -15,6 +15,7 @@ public static class DarkTheme
     public static readonly Color FgWarn = Color.FromArgb(245, 196, 81);
     public static readonly Color FgConflict = Color.FromArgb(255, 179, 92);
     public static readonly Color FgError = Color.FromArgb(255, 118, 118);
+    public static readonly Color FgDeleted = Color.FromArgb(196, 128, 128);
     public static readonly Color FgEdited = Color.FromArgb(126, 231, 135);
     public static readonly Color Border = Color.FromArgb(52, 58, 72);
 
@@ -55,5 +56,58 @@ public static class DarkTheme
         cb.BackColor = BgInput;
         cb.ForeColor = FgText;
         cb.FlatStyle = FlatStyle.Flat;
+    }
+
+    public static void StyleMenuStrip(MenuStrip menu)
+    {
+        menu.BackColor = BgMain;
+        menu.ForeColor = FgText;
+        menu.Renderer = new DarkMenuRenderer();
+        menu.Padding = new Padding(6, 2, 0, 2);
+    }
+
+    private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
+    {
+        public DarkMenuRenderer() : base(new DarkMenuColorTable()) { }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? FgText : FgMuted;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = FgText;
+            base.OnRenderArrow(e);
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            using var brush = new SolidBrush(FgAccent);
+            e.Graphics.FillEllipse(brush, e.ImageRectangle.Left + 4, e.ImageRectangle.Top + 4, 8, 8);
+        }
+    }
+
+    private sealed class DarkMenuColorTable : ProfessionalColorTable
+    {
+        public override Color MenuStripGradientBegin => BgMain;
+        public override Color MenuStripGradientEnd => BgMain;
+        public override Color MenuItemSelected => BgAccent;
+        public override Color MenuItemSelectedGradientBegin => BgAccent;
+        public override Color MenuItemSelectedGradientEnd => BgAccent;
+        public override Color MenuItemPressedGradientBegin => BgPanel;
+        public override Color MenuItemPressedGradientEnd => BgPanel;
+        public override Color MenuItemBorder => Border;
+        public override Color MenuBorder => Border;
+        public override Color ToolStripDropDownBackground => BgPanel;
+        public override Color ImageMarginGradientBegin => BgPanel;
+        public override Color ImageMarginGradientMiddle => BgPanel;
+        public override Color ImageMarginGradientEnd => BgPanel;
+        public override Color SeparatorDark => Border;
+        public override Color SeparatorLight => Border;
+        public override Color CheckBackground => BgAccent;
+        public override Color CheckSelectedBackground => BgAccent;
+        public override Color CheckPressedBackground => BgAccent;
     }
 }

@@ -18,19 +18,25 @@ public sealed class MainForm : Form
         public required bool IsPlaceholder { get; init; }
         public string SourceLabel { get; init; } = "Vanilla";
         public MergeConflict? Conflict { get; init; }
+        public bool IsCustomEntry { get; init; }
         public int InfusionCopyCount { get; set; }
+        public string BaseSearchBlob { get; init; } = "";
         public string SearchBlob { get; set; } = "";
         public (string Archive, string FmgName, string IdKey) Key => (Archive, FmgName, IdKey);
     }
 
     private readonly AppConfig _cfg;
+    private string _activeProfileId;
     private OverridesDocument _overrides;
     private Bhd5Reader? _bhd5;
     private OodleNative? _oodle;
     private LoadedSeamlessLocale? _seamlessLocale;
+    private RegulationIndex? _regulation;
     private string _loadedSourcesDesc = "";
     private Dictionary<string, MergedArchive> _mergedArchives = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<(string Archive, string FmgName, string IdKey), MergeConflict> _conflicts = new();
+    private Dictionary<(string Archive, string FmgName, string IdKey), string> _referenceMap = new();
+    private readonly EditHistory _history = new();
 
     private List<EntryRecord> _allEntries = new();
     private Dictionary<(string Archive, string FmgName, string IdKey), EntryRecord> _entryMap = new();
@@ -48,7 +54,40 @@ public sealed class MainForm : Form
     private bool _startupUpdateChecked;
     private bool _hasUnbuiltChanges;
 
+    // Menu Strip
+    private readonly MenuStrip _menuStrip = new();
+    private readonly ToolStripMenuItem _fileMenu = new();
+    private readonly ToolStripMenuItem _editMenu = new();
+    private readonly ToolStripMenuItem _toolsMenu = new();
+    private readonly ToolStripMenuItem _miImport = new();
+    private readonly ToolStripMenuItem _miExport = new();
+    private readonly ToolStripMenuItem _miBuild = new();
+    private readonly ToolStripMenuItem _miOpenOut = new();
+    private readonly ToolStripMenuItem _miProfiles = new();
+    private readonly ToolStripMenuItem _miSettings = new();
+    private readonly ToolStripMenuItem _miExit = new();
+    private readonly ToolStripMenuItem _miSave = new();
+    private readonly ToolStripMenuItem _miUndo = new();
+    private readonly ToolStripMenuItem _miRedo = new();
+    private readonly ToolStripMenuItem _miFindReplace = new();
+    private readonly ToolStripMenuItem _miReviewDiff = new();
+    private readonly ToolStripMenuItem _miAddEntry = new();
+    private readonly ToolStripMenuItem _miDeleteEntry = new();
+    private readonly ToolStripMenuItem _miResetEntry = new();
+    private readonly ToolStripMenuItem _miRefLang = new();
+    private readonly ToolStripMenuItem _miRefOff = new();
+    private readonly List<(string Code, ToolStripMenuItem Item)> _refLangItems = new();
+    private readonly ToolStripMenuItem _miImportMissing = new();
+    private readonly ToolStripMenuItem _miRegInspector = new();
+    private readonly ToolStripMenuItem _miExportDiag = new();
+    private readonly ToolStripMenuItem _miCheckUpdates = new();
+
     // UI Controls
+    private readonly Label _profileLbl = new();
+    private readonly ComboBox _profileCombo = new();
+    private readonly List<string> _profileIds = new();
+    private readonly Button _newProfileBtn = new();
+    private readonly Button _manageProfilesBtn = new();
     private readonly Label _searchLbl = new();
     private readonly TextBox _searchBox = new();
     private readonly Button _clearSearchBtn = new();
@@ -69,9 +108,14 @@ public sealed class MainForm : Form
     private readonly ListView _listView = new();
     private readonly Label _headerLbl = new();
     private readonly Label _conflictInfoLbl = new();
+    private readonly Label _paramInfoLbl = new();
     private readonly FlowLayoutPanel _relatedPanel = new();
+    private readonly TableLayoutPanel _origHdrPanel = new();
+    private readonly TableLayoutPanel _origSplitPanel = new();
     private readonly Label _origLbl = new();
+    private readonly Label _refLbl = new();
     private readonly TextBox _origBox = new();
+    private readonly TextBox _refBox = new();
     private readonly Label _editLbl = new();
     private readonly Label _dirtyLbl = new();
     private readonly Label _tagWarnLbl = new();
@@ -86,7 +130,8 @@ public sealed class MainForm : Form
     public MainForm()
     {
         _cfg = ModProject.LoadConfig();
-        _overrides = ModProject.LoadOverrides(_cfg.Language);
+        _activeProfileId = _cfg.ActiveProfile;
+        _overrides = ModProject.LoadOverrides(_cfg.Language, _activeProfileId);
 
         Width = 1360;
         Height = 840;
@@ -107,6 +152,7 @@ public sealed class MainForm : Form
 
         BuildLayout();
         ApplyUiLanguage();
+        DiagnosticLogger.Info("UI", $"MainForm initialized: lang={_cfg.Language}, uiLang={_cfg.UiLanguage}, refLang={(_cfg.ReferenceLanguage is { Length: > 0 } ? _cfg.ReferenceLanguage : "off")}, dpi={DeviceDpi}");
 
         Shown += async (_, _) =>
         {
@@ -124,20 +170,78 @@ public sealed class MainForm : Form
 
     private void BuildLayout()
     {
-        // Top Toolbar Row 1 & 2
+        BuildMenuStrip();
+
+        // Top Toolbar Row 0 (Profiles + UI Lang + Settings), Row 1 (Search + Lang + Category), Row 2 (Filters + Build)
         var topContainer = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 82,
-            Padding = new Padding(10, 8, 10, 4),
+            Height = 114,
+            Padding = new Padding(10, 6, 10, 4),
             BackColor = DarkTheme.BgMain,
+        };
+
+        var topRows = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+        };
+        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+
+        var row0 = new Panel { Dock = DockStyle.Fill };
+        var profLeft = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+        };
+        _profileLbl.AutoSize = true;
+        _profileLbl.Margin = new Padding(0, 6, 6, 0);
+
+        _profileCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _profileCombo.Width = 210;
+        _profileCombo.Margin = new Padding(0, 2, 8, 0);
+        DarkTheme.StyleCombo(_profileCombo);
+        _profileCombo.SelectedIndexChanged += (_, _) =>
+        {
+            if (_suppressComboEvents || _profileCombo.SelectedIndex < 0 || _profileCombo.SelectedIndex >= _profileIds.Count)
+                return;
+            SwitchProfile(_profileIds[_profileCombo.SelectedIndex]);
+        };
+
+        _newProfileBtn.AutoSize = true;
+        _newProfileBtn.UseMnemonic = false;
+        _newProfileBtn.Margin = new Padding(0, 1, 6, 0);
+        DarkTheme.StyleButton(_newProfileBtn);
+        _newProfileBtn.Click += (_, _) => QuickCreateProfile();
+
+        _manageProfilesBtn.AutoSize = true;
+        _manageProfilesBtn.UseMnemonic = false;
+        _manageProfilesBtn.Margin = new Padding(0, 1, 0, 0);
+        DarkTheme.StyleButton(_manageProfilesBtn);
+        _manageProfilesBtn.Click += (_, _) => OpenProfilesDialog();
+
+        profLeft.Controls.Add(_profileLbl);
+        profLeft.Controls.Add(_profileCombo);
+        profLeft.Controls.Add(_newProfileBtn);
+        profLeft.Controls.Add(_manageProfilesBtn);
+
+        var profRight = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
         };
 
         var row1 = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 34,
-            ColumnCount = 9,
+            Dock = DockStyle.Fill,
+            ColumnCount = 7,
         };
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Search lbl
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // Search box
@@ -145,9 +249,7 @@ public sealed class MainForm : Form
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Lang lbl
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); // Lang combo
         row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Cat lbl
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230)); // Cat combo
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148)); // UI lang combo
-        row1.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Settings
+        row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 240)); // Cat combo
 
         _searchLbl.AutoSize = true;
         _searchLbl.Anchor = AnchorStyles.Left;
@@ -190,8 +292,8 @@ public sealed class MainForm : Form
         _categoryCombo.SelectedIndexChanged += (_, _) => { if (!_suppressComboEvents) ApplyFilter(); };
 
         _uiLangCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _uiLangCombo.Dock = DockStyle.Fill;
-        _uiLangCombo.Margin = new Padding(0, 3, 8, 0);
+        _uiLangCombo.Width = 148;
+        _uiLangCombo.Margin = new Padding(0, 2, 8, 0);
         DarkTheme.StyleCombo(_uiLangCombo);
         foreach (var loc in Localization.Locales)
             _uiLangCombo.Items.Add(loc.Name);
@@ -204,20 +306,29 @@ public sealed class MainForm : Form
                 return;
             _cfg.UiLanguage = newUiLang;
             ModProject.SaveConfig(_cfg);
+            DiagnosticLogger.Action("UI", $"Switched UI language to {newUiLang}");
             ApplyUiLanguage();
         };
 
         _settingsBtn.AutoSize = true;
         _settingsBtn.UseMnemonic = false;
-        _settingsBtn.Margin = new Padding(0, 2, 0, 0);
+        _settingsBtn.Margin = new Padding(0, 1, 0, 0);
         DarkTheme.StyleButton(_settingsBtn);
         _settingsBtn.Click += async (_, _) =>
         {
             if (!ConfirmDiscardUnsaved()) return;
             using var dlg = new SettingsDialog(_cfg);
             if (dlg.ShowDialog(this) == DialogResult.OK)
+            {
+                DiagnosticLogger.Action("Settings", $"Saved settings: lang={_cfg.Language}, comp={_cfg.Compression}, gameDir={_cfg.GameDir}, modDir={_cfg.ModOverlayDir}, outDir={_cfg.OutputDir}");
                 await ReloadArchivesAsync();
+            }
         };
+
+        profRight.Controls.Add(_uiLangCombo);
+        profRight.Controls.Add(_settingsBtn);
+        row0.Controls.Add(profLeft);
+        row0.Controls.Add(profRight);
 
         row1.Controls.Add(_searchLbl, 0, 0);
         row1.Controls.Add(_searchBox, 1, 0);
@@ -226,10 +337,8 @@ public sealed class MainForm : Form
         row1.Controls.Add(_gameLangCombo, 4, 0);
         row1.Controls.Add(_catLbl, 5, 0);
         row1.Controls.Add(_categoryCombo, 6, 0);
-        row1.Controls.Add(_uiLangCombo, 7, 0);
-        row1.Controls.Add(_settingsBtn, 8, 0);
 
-        var row2 = new Panel { Dock = DockStyle.Bottom, Height = 36 };
+        var row2 = new Panel { Dock = DockStyle.Fill };
         var chkFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
@@ -297,8 +406,10 @@ public sealed class MainForm : Form
         row2.Controls.Add(chkFlow);
         row2.Controls.Add(actFlow);
 
-        topContainer.Controls.Add(row1);
-        topContainer.Controls.Add(row2);
+        topRows.Controls.Add(row0, 0, 0);
+        topRows.Controls.Add(row1, 0, 1);
+        topRows.Controls.Add(row2, 0, 2);
+        topContainer.Controls.Add(topRows);
 
         // Split Container
         var split = new SplitContainer
@@ -347,10 +458,11 @@ public sealed class MainForm : Form
             BackColor = DarkTheme.BgPanel,
             Padding = new Padding(14, 12, 14, 12),
             ColumnCount = 1,
-            RowCount = 10,
+            RowCount = 11,
         };
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Header
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Conflict info
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Regulation param hint
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Related tabs
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Original lbl
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 42)); // Original box
@@ -373,13 +485,42 @@ public sealed class MainForm : Form
         _conflictInfoLbl.MaximumSize = new Size(560, 0);
         _conflictInfoLbl.Visible = false;
 
+        _paramInfoLbl.AutoSize = true;
+        _paramInfoLbl.UseMnemonic = false;
+        _paramInfoLbl.ForeColor = Color.FromArgb(139, 195, 224);
+        _paramInfoLbl.Margin = new Padding(0, 2, 0, 4);
+        _paramInfoLbl.MaximumSize = new Size(560, 0);
+        _paramInfoLbl.Visible = false;
+
         _relatedPanel.AutoSize = true;
         _relatedPanel.Margin = new Padding(0, 6, 0, 6);
         _relatedPanel.Visible = false;
 
+        _origHdrPanel.Dock = DockStyle.Fill;
+        _origHdrPanel.AutoSize = true;
+        _origHdrPanel.ColumnCount = 2;
+        _origHdrPanel.RowCount = 1;
+        _origHdrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _origHdrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 0));
+
         _origLbl.AutoSize = true;
         _origLbl.ForeColor = DarkTheme.FgMuted;
         _origLbl.Margin = new Padding(0, 2, 0, 2);
+
+        _refLbl.AutoSize = true;
+        _refLbl.UseMnemonic = false;
+        _refLbl.ForeColor = DarkTheme.FgAccent;
+        _refLbl.Margin = new Padding(8, 2, 0, 2);
+        _refLbl.Visible = false;
+
+        _origHdrPanel.Controls.Add(_origLbl, 0, 0);
+        _origHdrPanel.Controls.Add(_refLbl, 1, 0);
+
+        _origSplitPanel.Dock = DockStyle.Fill;
+        _origSplitPanel.ColumnCount = 2;
+        _origSplitPanel.RowCount = 1;
+        _origSplitPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _origSplitPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 0));
 
         _origBox.Multiline = true;
         _origBox.ReadOnly = true;
@@ -387,6 +528,18 @@ public sealed class MainForm : Form
         _origBox.Dock = DockStyle.Fill;
         DarkTheme.StyleTextBox(_origBox);
         _origBox.ForeColor = Color.FromArgb(201, 209, 217);
+
+        _refBox.Multiline = true;
+        _refBox.ReadOnly = true;
+        _refBox.ScrollBars = ScrollBars.Vertical;
+        _refBox.Dock = DockStyle.Fill;
+        _refBox.Margin = new Padding(8, 0, 0, 0);
+        _refBox.Visible = false;
+        DarkTheme.StyleTextBox(_refBox);
+        _refBox.ForeColor = Color.FromArgb(180, 206, 232);
+
+        _origSplitPanel.Controls.Add(_origBox, 0, 0);
+        _origSplitPanel.Controls.Add(_refBox, 1, 0);
 
         var editHdrPanel = new Panel { Dock = DockStyle.Fill, Height = 22, Margin = new Padding(0, 8, 0, 0) };
         _editLbl.AutoSize = true;
@@ -445,14 +598,15 @@ public sealed class MainForm : Form
 
         right.Controls.Add(_headerLbl, 0, 0);
         right.Controls.Add(_conflictInfoLbl, 0, 1);
-        right.Controls.Add(_relatedPanel, 0, 2);
-        right.Controls.Add(_origLbl, 0, 3);
-        right.Controls.Add(_origBox, 0, 4);
-        right.Controls.Add(editHdrPanel, 0, 5);
-        right.Controls.Add(_tagWarnLbl, 0, 6);
-        right.Controls.Add(_editBox, 0, 7);
-        right.Controls.Add(_syncCopiesChk, 0, 8);
-        right.Controls.Add(btnPanel, 0, 9);
+        right.Controls.Add(_paramInfoLbl, 0, 2);
+        right.Controls.Add(_relatedPanel, 0, 3);
+        right.Controls.Add(_origHdrPanel, 0, 4);
+        right.Controls.Add(_origSplitPanel, 0, 5);
+        right.Controls.Add(editHdrPanel, 0, 6);
+        right.Controls.Add(_tagWarnLbl, 0, 7);
+        right.Controls.Add(_editBox, 0, 8);
+        right.Controls.Add(_syncCopiesChk, 0, 9);
+        right.Controls.Add(btnPanel, 0, 10);
         split.Panel2.Controls.Add(right);
 
         // Bottom Status Bar
@@ -470,10 +624,74 @@ public sealed class MainForm : Form
 
         Controls.Add(split);
         Controls.Add(topContainer);
+        Controls.Add(_menuStrip);
         Controls.Add(statusBar);
+        MainMenuStrip = _menuStrip;
 
         SelectGameLangInCombo(_cfg.Language);
         SelectUiLangInCombo(_cfg.UiLanguage);
+    }
+
+    private void BuildMenuStrip()
+    {
+        DarkTheme.StyleMenuStrip(_menuStrip);
+
+        _miImport.Click += (_, _) => ImportEditsFile();
+        _miExport.Click += (_, _) => ExportEditsFile();
+        _miBuild.Click += (_, _) => BuildMod();
+        _miOpenOut.Click += (_, _) => OpenOutputFolder();
+        _miProfiles.Click += (_, _) => OpenProfilesDialog();
+        _miSettings.Click += async (_, _) =>
+        {
+            if (!ConfirmDiscardUnsaved()) return;
+            using var dlg = new SettingsDialog(_cfg);
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+            {
+                DiagnosticLogger.Action("Settings", $"Saved settings (menu): lang={_cfg.Language}, comp={_cfg.Compression}, gameDir={_cfg.GameDir}, modDir={_cfg.ModOverlayDir}, outDir={_cfg.OutputDir}");
+                await ReloadArchivesAsync();
+            }
+        };
+        _miExit.Click += (_, _) => Close();
+        _fileMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            _miImport, _miExport, new ToolStripSeparator(), _miBuild, _miOpenOut, _miProfiles, _miSettings, new ToolStripSeparator(), _miExit,
+        });
+
+        _miSave.Click += (_, _) => SaveCurrentEntry();
+        _miUndo.Click += (_, _) => UndoEdit();
+        _miRedo.Click += (_, _) => RedoEdit();
+        _miFindReplace.Click += (_, _) => OpenFindReplaceDialog();
+        _miReviewDiff.Click += (_, _) => OpenDiffReviewDialog();
+        _miAddEntry.Click += (_, _) => OpenAddEntryDialog();
+        _miDeleteEntry.Click += (_, _) => DeleteCurrentEntry();
+        _miResetEntry.Click += (_, _) => ResetCurrentEntry();
+        _editMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            _miSave, new ToolStripSeparator(), _miUndo, _miRedo, new ToolStripSeparator(),
+            _miFindReplace, _miReviewDiff, new ToolStripSeparator(), _miAddEntry, _miDeleteEntry, _miResetEntry,
+        });
+
+        _miRefOff.Click += async (_, _) => await SetReferenceLanguageAsync("");
+        _miRefLang.DropDownItems.Add(_miRefOff);
+        _miRefLang.DropDownItems.Add(new ToolStripSeparator());
+        foreach (var l in TextMetadata.Languages)
+        {
+            string code = l.Code;
+            var item = new ToolStripMenuItem(l.DisplayName);
+            item.Click += async (_, _) => await SetReferenceLanguageAsync(code);
+            _refLangItems.Add((code, item));
+            _miRefLang.DropDownItems.Add(item);
+        }
+        _miImportMissing.Click += async (_, _) => await ImportMissingFromEnglishAsync();
+        _miRegInspector.Click += (_, _) => OpenRegulationInspectorDialog();
+        _miExportDiag.Click += (_, _) => ExportDiagnosticReport();
+        _miCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(silentIfUpToDate: false);
+        _toolsMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            _miRefLang, _miImportMissing, _miRegInspector, new ToolStripSeparator(), _miExportDiag, _miCheckUpdates,
+        });
+
+        _menuStrip.Items.AddRange(new ToolStripItem[] { _fileMenu, _editMenu, _toolsMenu });
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -483,10 +701,40 @@ public sealed class MainForm : Form
             SaveCurrentEntry();
             return true;
         }
+        if (keyData == (Keys.Control | Keys.B))
+        {
+            BuildMod();
+            return true;
+        }
         if (keyData == (Keys.Control | Keys.F))
         {
             _searchBox.Focus();
             _searchBox.SelectAll();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.H))
+        {
+            OpenFindReplaceDialog();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.D))
+        {
+            OpenDiffReviewDialog();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.N))
+        {
+            OpenAddEntryDialog();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Z) && ActiveControl is not TextBox { ReadOnly: false })
+        {
+            UndoEdit();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Y) && ActiveControl is not TextBox { ReadOnly: false })
+        {
+            RedoEdit();
             return true;
         }
         if (keyData == (Keys.Control | Keys.A) && ActiveControl is TextBox tb)
@@ -499,7 +747,10 @@ public sealed class MainForm : Form
 
     private void ApplyUiLanguage()
     {
-        Text = $"{UiStrings.T(UiLang, "AppTitle")} v{UpdateService.CurrentVersionString}";
+        _profileLbl.Text = UiStrings.T(UiLang, "ProfileLbl");
+        _newProfileBtn.Text = UiStrings.T(UiLang, "ProfileNewBtn");
+        _manageProfilesBtn.Text = UiStrings.T(UiLang, "ProfileManageBtn");
+        RefreshProfileCombo();
         _searchLbl.Text = UiStrings.T(UiLang, "Search");
         _clearSearchBtn.Text = UiStrings.T(UiLang, "Clear");
         _langLbl.Text = UiStrings.T(UiLang, "GameLang");
@@ -522,6 +773,9 @@ public sealed class MainForm : Form
         _saveBtn.Text = UiStrings.T(UiLang, "SaveBtn");
         _insertOrigBtn.Text = UiStrings.T(UiLang, "InsertOrigBtn");
         _resetBtn.Text = UiStrings.T(UiLang, "ResetBtn");
+
+        ApplyMenuLanguage();
+        ApplyReferenceLayout();
 
         SelectUiLangInCombo(UiLang);
         RefreshCategoryCombo();
@@ -598,7 +852,8 @@ public sealed class MainForm : Form
 
         _cfg.Language = newLang;
         ModProject.SaveConfig(_cfg);
-        _overrides = ModProject.LoadOverrides(newLang);
+        DiagnosticLogger.Action("UI", $"Switched game text language to {newLang}");
+        _overrides = ModProject.LoadOverrides(newLang, _activeProfileId);
         await ReloadArchivesAsync();
     }
 
@@ -609,6 +864,8 @@ public sealed class MainForm : Form
         _isLoading = true;
         _buildBtn.Enabled = false;
         _statusLbl.Text = UiStrings.T(UiLang, "Loading");
+        var sw = Stopwatch.StartNew();
+        DiagnosticLogger.Info("Load", $"ReloadArchivesAsync started for lang={_cfg.Language}");
 
         try
         {
@@ -616,20 +873,26 @@ public sealed class MainForm : Form
             _bhd5 = result.Bhd5;
             _oodle = result.Oodle;
             _seamlessLocale = result.SeamlessLocale;
+            _regulation = result.Regulation;
             _mergedArchives = result.MergedArchives;
             _conflicts = result.Conflicts;
+            _referenceMap = result.ReferenceMap;
             _allEntries = result.Entries;
             _entryMap = result.EntryMap;
             _sameTextGroups = result.SameTextGroups;
             _presentFmgs = result.PresentFmgs;
             _loadedSourcesDesc = result.SourcesDesc;
+            _history.Clear();
+            DiagnosticLogger.Info("Load", $"ReloadArchivesAsync finished in {sw.ElapsedMilliseconds}ms: entries={_allEntries.Count}, conflicts={_conflicts.Count}, sources={_loadedSourcesDesc}");
 
             _selectedKey = null;
             _dirtyEditor = false;
             _dirtyLbl.Text = "";
             _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
             _conflictInfoLbl.Visible = false;
+            _paramInfoLbl.Visible = false;
             _origBox.Text = "";
+            _refBox.Text = "";
             _suppressDirty = true;
             _editBox.Text = "";
             _suppressDirty = false;
@@ -640,14 +903,22 @@ public sealed class MainForm : Form
                 _onlyConflictsChk.Checked = false;
             _onlyConflictsChk.Visible = _conflicts.Count > 0;
 
+            ApplyReferenceLayout();
             RefreshCategoryCombo();
             UpdateEditedCounter();
+            UpdateUndoRedoMenus();
             ApplyFilter();
         }
         catch (Exception ex)
         {
+            DiagnosticLogger.Error("Load", "ReloadArchivesAsync failed", ex);
             _statusLbl.Text = ex.Message;
-            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "LoadErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(
+                this,
+                ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
+                UiStrings.T(UiLang, "LoadErrorTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
         }
         finally
         {
@@ -660,8 +931,10 @@ public sealed class MainForm : Form
         Bhd5Reader? Bhd5,
         OodleNative? Oodle,
         LoadedSeamlessLocale? SeamlessLocale,
+        RegulationIndex? Regulation,
         Dictionary<string, MergedArchive> MergedArchives,
         Dictionary<(string, string, string), MergeConflict> Conflicts,
+        Dictionary<(string, string, string), string> ReferenceMap,
         List<EntryRecord> Entries,
         Dictionary<(string, string, string), EntryRecord> EntryMap,
         Dictionary<(string, string, string), List<string>> SameTextGroups,
@@ -713,6 +986,24 @@ public sealed class MainForm : Form
 
         if (mergedArchives.Count == 0 && seamlessLocale is null)
             throw new FileNotFoundException(UiStrings.T(UiLang, "NoSourceError"));
+
+        RegulationIndex? regulation = RegulationReader.TryLoad(_cfg.ModOverlayDir, gameDir, oodle);
+        if (regulation is not null)
+            layerOrder.Add(regulation.SourceLabel);
+
+        string? ResolveAnyFmgName(string baseFmgName, int tid)
+        {
+            if (mergedArchives.TryGetValue("item", out var itemArch))
+            {
+                foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+                {
+                    string cand = TextMetadata.ApplyDlcSuffix(baseFmgName, suffix);
+                    if (itemArch.Fmgs.TryGetValue(cand, out var tbl) && tbl.TryGetValue(tid, out string? txt) && !string.IsNullOrWhiteSpace(txt))
+                        return txt;
+                }
+            }
+            return null;
+        }
 
         var entries = new List<EntryRecord>(130000);
         var entryMap = new Dictionary<(string, string, string), EntryRecord>(130000);
@@ -793,8 +1084,12 @@ public sealed class MainForm : Form
 
                     string srcLabel = merged.EntrySources.TryGetValue((fmgName, tid), out string? sl) ? sl : "Vanilla";
                     merged.Conflicts.TryGetValue((fmgName, tid), out MergeConflict? conflict);
+                    ParamHintResult? regHint = regulation?.GetHint(fmgName, tid, ResolveAnyFmgName);
+                    if (string.IsNullOrEmpty(linkedName) && !string.IsNullOrEmpty(regHint?.ShortLinkFallback))
+                        linkedName = regHint.ShortLinkFallback;
 
                     string ov = GetOverride(archiveKey, fmgName, idKey) ?? "";
+                    string baseBlob = TextMetadata.NormalizeSearch($"{idKey} {linkedName} {srcLabel} {regHint?.SearchTag} {orig}");
                     var rec = new EntryRecord
                     {
                         Archive = archiveKey,
@@ -807,7 +1102,8 @@ public sealed class MainForm : Form
                         IsPlaceholder = TextMetadata.IsPlaceholderText(orig, tid),
                         SourceLabel = srcLabel,
                         Conflict = conflict,
-                        SearchBlob = TextMetadata.NormalizeSearch($"{idKey} {linkedName} {srcLabel} {orig} {ov}"),
+                        BaseSearchBlob = baseBlob,
+                        SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}"),
                     };
                     entries.Add(rec);
                     entryMap[rec.Key] = rec;
@@ -855,6 +1151,7 @@ public sealed class MainForm : Form
                 sibs.Add(key);
 
                 string ov = GetOverride(SeamlessCoopLocale.ArchiveKey, catName, key) ?? "";
+                string baseBlob = TextMetadata.NormalizeSearch($"{key} {linkedName} Seamless Co-op {orig}");
                 var rec = new EntryRecord
                 {
                     Archive = SeamlessCoopLocale.ArchiveKey,
@@ -867,12 +1164,18 @@ public sealed class MainForm : Form
                     IsPlaceholder = false,
                     SourceLabel = "Seamless Co-op",
                     Conflict = null,
-                    SearchBlob = TextMetadata.NormalizeSearch($"{key} {linkedName} Seamless Co-op {orig} {ov}"),
+                    BaseSearchBlob = baseBlob,
+                    SearchBlob = ov.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ov}"),
                 };
                 entries.Add(rec);
                 entryMap[rec.Key] = rec;
             }
         }
+
+        var refMap = TranslationHelper.LoadReferenceMap(_cfg, bhd5, oodle, _cfg.ReferenceLanguage, gameDir);
+
+        // Materialize any custom/added/deleted override IDs not already present in base archives
+        MaterializeCustomOverrides(entries, entryMap, presentSet);
 
         entries.Sort((a, b) =>
         {
@@ -886,7 +1189,7 @@ public sealed class MainForm : Form
             .ToList();
 
         string desc = layerOrder.Count > 0 ? string.Join(" + ", layerOrder) : "Vanilla Data0.bdt";
-        return (bhd5, oodle, seamlessLocale, mergedArchives, conflicts, entries, entryMap, sameTextGroups, orderedPresent, desc);
+        return (bhd5, oodle, seamlessLocale, regulation, mergedArchives, conflicts, refMap, entries, entryMap, sameTextGroups, orderedPresent, desc);
     }
 
     private static bool TryResolveItemName(Dictionary<int, string> nameTable, int tid, out string name)
@@ -998,7 +1301,8 @@ public sealed class MainForm : Form
             if (targetFmg is not null && !string.Equals(rec.FmgName, targetFmg, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            bool isEdited = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
+            bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
+            bool isEdited = isDeleted || GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
             if (onlyEdited && !isEdited)
                 continue;
             if (onlyConflicts && rec.Conflict is null)
@@ -1025,8 +1329,28 @@ public sealed class MainForm : Form
             matches.Add(rec);
         }
 
-        _filteredEntries = matches;
-        _listView.VirtualListSize = _filteredEntries.Count;
+        _listView.BeginUpdate();
+        try
+        {
+            _listView.SelectedIndices.Clear();
+            if (_listView.VirtualListSize > 0)
+                _listView.VirtualListSize = 0;
+            _filteredEntries = matches;
+            _listView.VirtualListSize = _filteredEntries.Count;
+            if (_filteredEntries.Count > 0 && _selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var selRec))
+            {
+                int curIdx = _filteredEntries.IndexOf(selRec);
+                if (curIdx >= 0)
+                {
+                    _listView.SelectedIndices.Add(curIdx);
+                    _listView.EnsureVisible(curIdx);
+                }
+            }
+        }
+        finally
+        {
+            _listView.EndUpdate();
+        }
         _listView.Invalidate();
         UpdateStatusBar();
     }
@@ -1034,24 +1358,36 @@ public sealed class MainForm : Form
     private void OnRetrieveVirtualItem(object? sender, RetrieveVirtualItemEventArgs e)
     {
         if (e.ItemIndex < 0 || e.ItemIndex >= _filteredEntries.Count)
+        {
+            var empty = new ListViewItem("");
+            empty.SubItems.Add("");
+            empty.SubItems.Add("");
+            empty.SubItems.Add("");
+            empty.SubItems.Add("");
+            e.Item = empty;
             return;
+        }
 
         EntryRecord rec = _filteredEntries[e.ItemIndex];
+        bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
         string? ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
-        bool isEdited = ov is not null;
-        string displayTxt = (ov ?? rec.OrigText).Replace("\r\n", " ").Replace("\n", " ↵ ");
+        bool isEdited = isDeleted || ov is not null;
+        string rawDisplay = isDeleted ? $"[DELETED] {rec.OrigText}" : (ov ?? rec.OrigText);
+        string displayTxt = rawDisplay.Replace("\r\n", " ").Replace("\n", " ↵ ");
         if (rec.InfusionCopyCount > 0)
             displayTxt = $"[+{rec.InfusionCopyCount}] {displayTxt}";
         if (displayTxt.Length > 220)
             displayTxt = displayTxt[..220];
 
-        string badge = isEdited ? "★" : (rec.Conflict is not null ? "!" : "");
+        string badge = isDeleted ? "✕" : (isEdited ? "★" : (rec.Conflict is not null ? "!" : ""));
         var item = new ListViewItem(badge);
         item.SubItems.Add(TextMetadata.GetFmgLabel(rec.FmgName, UiLang));
         item.SubItems.Add(rec.IdKey);
         item.SubItems.Add(rec.LinkedName);
         item.SubItems.Add(displayTxt);
-        if (isEdited)
+        if (isDeleted)
+            item.ForeColor = DarkTheme.FgDeleted;
+        else if (isEdited)
             item.ForeColor = DarkTheme.FgEdited;
         else if (rec.Conflict is not null)
             item.ForeColor = DarkTheme.FgConflict;
@@ -1084,9 +1420,9 @@ public sealed class MainForm : Form
         if (_entryMap.TryGetValue(key, out var rec))
         {
             int idx = _filteredEntries.IndexOf(rec);
+            _listView.SelectedIndices.Clear();
             if (idx >= 0)
             {
-                _listView.SelectedIndices.Clear();
                 _listView.SelectedIndices.Add(idx);
                 _listView.EnsureVisible(idx);
             }
@@ -1116,6 +1452,36 @@ public sealed class MainForm : Form
             _conflictInfoLbl.Text = "";
             _conflictInfoLbl.Visible = false;
         }
+
+        ParamHintResult? regHint = (_regulation is not null && rec.Archive != SeamlessCoopLocale.ArchiveKey)
+            ? _regulation.GetHint(rec.FmgName, rec.Tid, ResolveLiveEntryText)
+            : null;
+        if (regHint is not null)
+        {
+            _paramInfoLbl.Text = $"⚙ {UiStrings.T(UiLang, "RegBannerPrefix")} [{_regulation!.SourceLabel}]: {regHint.Summary}";
+            _paramInfoLbl.Visible = true;
+        }
+        else
+        {
+            _paramInfoLbl.Text = "";
+            _paramInfoLbl.Visible = false;
+        }
+    }
+
+    private string? ResolveLiveEntryText(string baseFmgName, int tid)
+    {
+        string idKey = tid.ToString();
+        foreach (string suffix in new[] { "_dlc02", "_dlc01", "" })
+        {
+            string cand = TextMetadata.ApplyDlcSuffix(baseFmgName, suffix);
+            if (_entryMap.TryGetValue(("item", cand, idKey), out var rec))
+            {
+                string txt = GetOverride("item", cand, idKey) ?? rec.OrigText;
+                if (!string.IsNullOrWhiteSpace(txt))
+                    return txt;
+            }
+        }
+        return null;
     }
 
     private void LoadEntryIntoEditor((string Archive, string FmgName, string IdKey) key)
@@ -1128,7 +1494,12 @@ public sealed class MainForm : Form
         RefreshRelatedTabs(rec);
 
         _origBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        if (_referenceMap.Count > 0 && _referenceMap.TryGetValue(rec.Key, out string? refVal))
+            _refBox.Text = refVal.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        else
+            _refBox.Text = "";
 
+        bool isDeleted = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
         string? saved = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
         string initVal = (saved ?? rec.OrigText).Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
 
@@ -1137,8 +1508,9 @@ public sealed class MainForm : Form
         _suppressDirty = false;
 
         _dirtyEditor = false;
-        _dirtyLbl.Text = saved is not null ? UiStrings.T(UiLang, "Saved") : "";
+        _dirtyLbl.Text = isDeleted ? "✕ [DELETED]" : (saved is not null ? UiStrings.T(UiLang, "Saved") : "");
         RefreshTagWarning();
+        _miDeleteEntry.Enabled = rec.Archive != SeamlessCoopLocale.ArchiveKey;
 
         _currentSiblings = _sameTextGroups.TryGetValue((rec.Archive, rec.FmgName, rec.OrigText), out var sibs)
             ? new List<string>(sibs)
@@ -1282,21 +1654,29 @@ public sealed class MainForm : Form
             ? _currentSiblings
             : new List<string> { rec.IdKey };
 
+        var atoms = new List<EditAtom>(targets.Count);
         foreach (string idKey in targets)
         {
             string orig = _entryMap.TryGetValue((rec.Archive, rec.FmgName, idKey), out var tr) ? tr.OrigText : rec.OrigText;
-            SetOverride(rec.Archive, rec.FmgName, idKey, newVal == orig ? null : newVal);
+            bool isCustom = _entryMap.TryGetValue((rec.Archive, rec.FmgName, idKey), out var tr2) && tr2.IsCustomEntry;
+            string? oldOv = GetOverride(rec.Archive, rec.FmgName, idKey);
+            bool oldDel = _overrides.IsDeleted(rec.Archive, rec.FmgName, idKey);
+            string? nextOv = (!isCustom && newVal == orig) ? null : newVal;
+            if (oldOv != nextOv || oldDel)
+                atoms.Add(new EditAtom(rec.Archive, rec.FmgName, idKey, oldOv, nextOv, oldDel, false));
         }
 
-        ModProject.SaveOverrides(_cfg.Language, _overrides);
-        _dirtyEditor = false;
-        _hasUnbuiltChanges = true;
-        UpdateBuildButtonText();
-        bool editedNow = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null;
-        _dirtyLbl.Text = editedNow ? UiStrings.T(UiLang, "Saved") : UiStrings.T(UiLang, "ResetDone");
-        UpdateEditedCounter();
-        UpdateStatusBar();
-        _listView.Invalidate();
+        if (atoms.Count > 0)
+        {
+            var batch = new EditBatch($"Save {rec.FmgName}#{rec.IdKey}", atoms);
+            _history.Push(batch);
+            ApplyEditBatch(batch, isUndo: false);
+        }
+        else
+        {
+            _dirtyEditor = false;
+            _dirtyLbl.Text = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) is not null ? UiStrings.T(UiLang, "Saved") : "";
+        }
     }
 
     private void InsertOriginalToEdit()
@@ -1315,22 +1695,29 @@ public sealed class MainForm : Form
             ? _currentSiblings
             : new List<string> { rec.IdKey };
 
+        var atoms = new List<EditAtom>(targets.Count);
         foreach (string idKey in targets)
-            SetOverride(rec.Archive, rec.FmgName, idKey, null);
+        {
+            string? oldOv = GetOverride(rec.Archive, rec.FmgName, idKey);
+            bool oldDel = _overrides.IsDeleted(rec.Archive, rec.FmgName, idKey);
+            if (oldOv is not null || oldDel)
+                atoms.Add(new EditAtom(rec.Archive, rec.FmgName, idKey, oldOv, null, oldDel, false));
+        }
 
-        ModProject.SaveOverrides(_cfg.Language, _overrides);
-
-        _suppressDirty = true;
-        _editBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
-        _suppressDirty = false;
-        _dirtyEditor = false;
-        _hasUnbuiltChanges = true;
-        UpdateBuildButtonText();
-        _dirtyLbl.Text = "";
-        RefreshTagWarning();
-        UpdateEditedCounter();
-        UpdateStatusBar();
-        _listView.Invalidate();
+        if (atoms.Count > 0)
+        {
+            var batch = new EditBatch($"Reset {rec.FmgName}#{rec.IdKey}", atoms);
+            _history.Push(batch);
+            ApplyEditBatch(batch, isUndo: false);
+        }
+        else
+        {
+            _suppressDirty = true;
+            _editBox.Text = rec.OrigText.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+            _suppressDirty = false;
+            _dirtyEditor = false;
+            _dirtyLbl.Text = "";
+        }
     }
 
     private bool ConfirmDiscardUnsaved()
@@ -1398,11 +1785,16 @@ public sealed class MainForm : Form
                 MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
             if (safetyRes != DialogResult.Yes)
+            {
+                DiagnosticLogger.Warn("Build", $"Build aborted by user after crash-risk warning ({crashRisks.Count} risk(s)).");
                 return false;
+            }
+            DiagnosticLogger.Warn("Build", $"User chose to build despite {crashRisks.Count} crash-risk warning(s).");
         }
 
         _statusLbl.Text = UiStrings.T(UiLang, "Building");
         Cursor = Cursors.WaitCursor;
+        var sw = Stopwatch.StartNew();
         try
         {
             var results = ModProject.BuildMod(_cfg, _overrides, _bhd5, _oodle, preloadedMerged: _mergedArchives, preloadedSeamless: _seamlessLocale);
@@ -1415,14 +1807,21 @@ public sealed class MainForm : Form
                 string label = r.ArchiveKey == SeamlessCoopLocale.ArchiveKey ? r.OutputPath : Path.GetFileName(r.OutputPath);
                 lines.Add($"• {label}: {r.AppliedCount} edit(s) [{r.SourceAlgo} -> {r.OutputAlgo}]");
             }
+            DiagnosticLogger.Action("Build", $"Build succeeded in {sw.ElapsedMilliseconds}ms: archives={results.Count}, out={outDir}");
             _statusLbl.Text = outDir;
             MessageBox.Show(this, string.Join(Environment.NewLine, lines), UiStrings.T(UiLang, "BuildSuccessTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
         catch (Exception ex)
         {
+            DiagnosticLogger.Error("Build", "BuildMod failed", ex);
             _statusLbl.Text = ex.Message;
-            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "BuildErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(
+                this,
+                ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
+                UiStrings.T(UiLang, "BuildErrorTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
             return false;
         }
         finally
@@ -1528,6 +1927,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _isUpdating = false;
+            DiagnosticLogger.Error("Update", "CheckForUpdatesAsync failed", ex);
             if (!silentIfUpToDate && !IsDisposed)
             {
                 MessageBox.Show(
@@ -1555,12 +1955,992 @@ public sealed class MainForm : Form
         if (_isUpdating)
             return;
         if (!ConfirmDiscardUnsaved() || !ConfirmUnbuiltChanges())
+        {
             e.Cancel = true;
+            return;
+        }
+        DiagnosticLogger.Info("UI", "MainForm closing");
     }
 
     private static void EnableDoubleBuffering(Control ctrl)
     {
         PropertyInfo? prop = typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic);
         prop?.SetValue(ctrl, true);
+    }
+
+    private void ApplyMenuLanguage()
+    {
+        _fileMenu.Text = UiStrings.T(UiLang, "MenuFile");
+        _editMenu.Text = UiStrings.T(UiLang, "MenuEdit");
+        _toolsMenu.Text = UiStrings.T(UiLang, "MenuTools");
+
+        _miImport.Text = UiStrings.T(UiLang, "MenuImport");
+        _miExport.Text = UiStrings.T(UiLang, "MenuExport");
+        _miBuild.Text = $"{UiStrings.T(UiLang, "BuildMod")} (Ctrl+B)";
+        _miOpenOut.Text = UiStrings.T(UiLang, "OpenOutput");
+        _miProfiles.Text = UiStrings.T(UiLang, "MenuProfiles");
+        _miSettings.Text = UiStrings.T(UiLang, "Settings");
+        _miExit.Text = UiStrings.T(UiLang, "MenuExit");
+
+        _miSave.Text = UiStrings.T(UiLang, "SaveBtn");
+        _miUndo.Text = UiStrings.T(UiLang, "MenuUndo");
+        _miRedo.Text = UiStrings.T(UiLang, "MenuRedo");
+        _miFindReplace.Text = UiStrings.T(UiLang, "MenuFindReplace");
+        _miReviewDiff.Text = UiStrings.T(UiLang, "MenuReviewDiff");
+        _miAddEntry.Text = UiStrings.T(UiLang, "MenuAddEntry");
+        _miDeleteEntry.Text = UiStrings.T(UiLang, "MenuDeleteEntry");
+        _miResetEntry.Text = UiStrings.T(UiLang, "ResetBtn");
+
+        _miRefLang.Text = UiStrings.T(UiLang, "MenuRefLang");
+        _miRefOff.Text = UiStrings.T(UiLang, "MenuRefOff");
+        _miImportMissing.Text = UiStrings.T(UiLang, "MenuImportMissing");
+        _miRegInspector.Text = UiStrings.T(UiLang, "MenuRegInspector");
+        _miExportDiag.Text = UiStrings.T(UiLang, "MenuExportDiag");
+        _miCheckUpdates.Text = UiStrings.T(UiLang, "CheckUpdates");
+
+        _miRefOff.Checked = string.IsNullOrWhiteSpace(_cfg.ReferenceLanguage);
+        foreach (var (code, item) in _refLangItems)
+            item.Checked = string.Equals(code, _cfg.ReferenceLanguage, StringComparison.OrdinalIgnoreCase);
+
+        UpdateUndoRedoMenus();
+    }
+
+    private void UpdateUndoRedoMenus()
+    {
+        _miUndo.Enabled = _history.CanUndo;
+        _miRedo.Enabled = _history.CanRedo;
+    }
+
+    private void ApplyReferenceLayout()
+    {
+        bool showRef = _referenceMap.Count > 0 && !string.IsNullOrWhiteSpace(_cfg.ReferenceLanguage);
+        _refLbl.Visible = showRef;
+        _refBox.Visible = showRef;
+        if (showRef)
+        {
+            _refLbl.Text = string.Format(UiStrings.T(UiLang, "RefLabel"), _cfg.ReferenceLanguage);
+            _origHdrPanel.ColumnStyles[0].Width = 50;
+            _origHdrPanel.ColumnStyles[1].Width = 50;
+            _origSplitPanel.ColumnStyles[0].Width = 50;
+            _origSplitPanel.ColumnStyles[1].Width = 50;
+        }
+        else
+        {
+            _origHdrPanel.ColumnStyles[0].Width = 100;
+            _origHdrPanel.ColumnStyles[1].Width = 0;
+            _origSplitPanel.ColumnStyles[0].Width = 100;
+            _origSplitPanel.ColumnStyles[1].Width = 0;
+        }
+    }
+
+    private async Task SetReferenceLanguageAsync(string refLang)
+    {
+        if (string.Equals(_cfg.ReferenceLanguage, refLang, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _cfg.ReferenceLanguage = refLang;
+        ModProject.SaveConfig(_cfg);
+        DiagnosticLogger.Action("UI", $"Reference language set to: {(string.IsNullOrWhiteSpace(refLang) ? "(off)" : refLang)}");
+        ApplyMenuLanguage();
+
+        if (string.IsNullOrWhiteSpace(refLang))
+        {
+            _referenceMap.Clear();
+            ApplyReferenceLayout();
+            _refBox.Text = "";
+            return;
+        }
+
+        _statusLbl.Text = UiStrings.T(UiLang, "Loading");
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            string? gameDir = GameLocator.FindGameDirectory(_cfg.GameDir);
+            _referenceMap = await Task.Run(() =>
+                TranslationHelper.LoadReferenceMap(_cfg, _bhd5, _oodle, refLang, gameDir));
+            ApplyReferenceLayout();
+            if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var rec))
+            {
+                _refBox.Text = _referenceMap.TryGetValue(rec.Key, out string? val)
+                    ? val.Replace("\r\n", "\n").Replace("\n", Environment.NewLine)
+                    : "";
+            }
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+            UpdateStatusBar();
+        }
+    }
+
+    private void UndoEdit()
+    {
+        EditBatch? b = _history.PopUndo();
+        if (b is not null)
+            ApplyEditBatch(b, isUndo: true);
+    }
+
+    private void RedoEdit()
+    {
+        EditBatch? b = _history.PopRedo();
+        if (b is not null)
+            ApplyEditBatch(b, isUndo: false);
+    }
+
+    private void ApplyEditBatch(EditBatch batch, bool isUndo)
+    {
+        bool needListRefresh = false;
+        (string Archive, string FmgName, string IdKey)? jumpTo = null;
+
+        foreach (var atom in batch.Changes)
+        {
+            string? targetOv = isUndo ? atom.OldOverride : atom.NewOverride;
+            bool targetDel = isUndo ? atom.OldDeleted : atom.NewDeleted;
+
+            _overrides.SetDeleted(atom.Archive, atom.FmgName, atom.IdKey, targetDel);
+            SetOverride(atom.Archive, atom.FmgName, atom.IdKey, targetOv);
+
+            var key = (atom.Archive, atom.FmgName, atom.IdKey);
+            if (_entryMap.TryGetValue(key, out var rec))
+            {
+                if (rec.IsCustomEntry && targetOv is null && !targetDel)
+                {
+                    _entryMap.Remove(key);
+                    _allEntries.Remove(rec);
+                    if (_selectedKey == key)
+                        _selectedKey = null;
+                    needListRefresh = true;
+                }
+            }
+            else if (targetOv is not null || targetDel)
+            {
+                int tid = int.TryParse(atom.IdKey, out int parsedTid) ? parsedTid : _allEntries.Count + 1;
+                var newRec = new EntryRecord
+                {
+                    Archive = atom.Archive,
+                    FmgName = atom.FmgName,
+                    Tid = tid,
+                    IdKey = atom.IdKey,
+                    OrigText = "",
+                    LinkedName = "",
+                    IsInfusionDuplicate = false,
+                    IsPlaceholder = false,
+                    SourceLabel = "Custom",
+                    Conflict = null,
+                    IsCustomEntry = true,
+                    SearchBlob = TextMetadata.NormalizeSearch($"{atom.IdKey} Custom {targetOv ?? ""}"),
+                };
+                _allEntries.Add(newRec);
+                _entryMap[key] = newRec;
+                if (!_presentFmgs.Contains(atom.FmgName, StringComparer.OrdinalIgnoreCase))
+                {
+                    _presentFmgs.Add(atom.FmgName);
+                    RefreshCategoryCombo();
+                }
+                needListRefresh = true;
+            }
+            jumpTo ??= key;
+        }
+
+        if (needListRefresh)
+        {
+            _allEntries.Sort((a, b) =>
+            {
+                int cmp = TextMetadata.GetFmgOrder(a.FmgName).CompareTo(TextMetadata.GetFmgOrder(b.FmgName));
+                return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
+            });
+        }
+
+        if (!string.IsNullOrEmpty(batch.Description))
+            DiagnosticLogger.Action("Edit", $"{(isUndo ? "Undo" : "Apply")}: {batch.Description} (atoms={batch.Changes.Count})");
+
+        ModProject.SaveOverrides(_cfg.Language, _overrides, _activeProfileId);
+        _dirtyEditor = false;
+        _hasUnbuiltChanges = true;
+        UpdateBuildButtonText();
+        UpdateEditedCounter();
+        UpdateUndoRedoMenus();
+
+        if (needListRefresh || _onlyEditedChk.Checked)
+            ApplyFilter();
+        else
+        {
+            UpdateStatusBar();
+            _listView.Invalidate();
+        }
+
+        if (_selectedKey is not null && _entryMap.ContainsKey(_selectedKey.Value))
+            LoadEntryIntoEditor(_selectedKey.Value);
+        else if (jumpTo is not null && _entryMap.ContainsKey(jumpTo.Value))
+            SelectEntryByKey(jumpTo.Value);
+    }
+
+    private void OpenFindReplaceDialog()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        var filteredSet = new HashSet<(string Archive, string FmgName, string IdKey)>(_filteredEntries.Select(r => r.Key));
+        var candidates = new List<FindReplaceCandidate>(_allEntries.Count);
+        foreach (var rec in _allEntries)
+        {
+            if (_overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey))
+                continue;
+            string cur = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) ?? rec.OrigText;
+            candidates.Add(new FindReplaceCandidate(
+                rec.Archive,
+                rec.FmgName,
+                rec.IdKey,
+                rec.OrigText,
+                cur,
+                filteredSet.Contains(rec.Key)));
+        }
+
+        using var dlg = new FindReplaceDialog(candidates, UiLang);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.AppliedChanges.Count == 0)
+            return;
+
+        var atoms = new List<EditAtom>(dlg.AppliedChanges.Count);
+        foreach (var ch in dlg.AppliedChanges)
+        {
+            var key = (ch.Archive, ch.FmgName, ch.IdKey);
+            if (!_entryMap.TryGetValue(key, out var rec))
+                continue;
+            string? oldOv = GetOverride(ch.Archive, ch.FmgName, ch.IdKey);
+            bool oldDel = _overrides.IsDeleted(ch.Archive, ch.FmgName, ch.IdKey);
+            string? nextOv = (!rec.IsCustomEntry && ch.NewText == rec.OrigText) ? null : ch.NewText;
+            atoms.Add(new EditAtom(ch.Archive, ch.FmgName, ch.IdKey, oldOv, nextOv, oldDel, false));
+        }
+
+        if (atoms.Count > 0)
+        {
+            var batch = new EditBatch($"Find & Replace ({atoms.Count})", atoms);
+            _history.Push(batch);
+            ApplyEditBatch(batch, isUndo: false);
+        }
+    }
+
+    private void OpenAddEntryDialog()
+    {
+        if (!ConfirmDiscardUnsaved() || _allEntries.Count == 0)
+            return;
+
+        var categories = new List<AddEntryDialog.CategoryOption>();
+        var seenFmg = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string fmg in _presentFmgs)
+        {
+            if (!seenFmg.Add(fmg)) continue;
+            string arch = fmg.StartsWith("SeamlessCoop_", StringComparison.OrdinalIgnoreCase)
+                ? SeamlessCoopLocale.ArchiveKey
+                : (_allEntries.FirstOrDefault(e => string.Equals(e.FmgName, fmg, StringComparison.OrdinalIgnoreCase))?.Archive ?? "item");
+            categories.Add(new AddEntryDialog.CategoryOption(arch, fmg, $"{TextMetadata.GetFmgLabel(fmg, UiLang)} ({fmg})"));
+        }
+
+        string? defArch = null;
+        string? defFmg = null;
+        string defId = "";
+        string defText = "";
+        if (_selectedKey is not null && _entryMap.TryGetValue(_selectedKey.Value, out var curRec))
+        {
+            defArch = curRec.Archive;
+            defFmg = curRec.FmgName;
+            defText = GetOverride(curRec.Archive, curRec.FmgName, curRec.IdKey) ?? curRec.OrigText;
+            if (curRec.Archive != SeamlessCoopLocale.ArchiveKey)
+            {
+                int cand = curRec.Tid + 10000;
+                while (_entryMap.ContainsKey((curRec.Archive, curRec.FmgName, cand.ToString())))
+                    cand++;
+                defId = cand.ToString();
+            }
+            else
+            {
+                defId = curRec.IdKey + "_CUSTOM";
+            }
+        }
+
+        using var dlg = new AddEntryDialog(
+            categories,
+            defArch,
+            defFmg,
+            defId,
+            defText,
+            (arch, fmg, idKey) => _entryMap.TryGetValue((arch, fmg, idKey), out var ex) && !_overrides.IsDeleted(arch, fmg, idKey) && ex is not null,
+            UiLang);
+
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var key = (dlg.SelectedArchive, dlg.SelectedFmgName, dlg.SelectedIdKey);
+        string? oldOv = GetOverride(key.Item1, key.Item2, key.Item3);
+        bool oldDel = _overrides.IsDeleted(key.Item1, key.Item2, key.Item3);
+        var atom = new EditAtom(key.Item1, key.Item2, key.Item3, oldOv, dlg.InitialText, oldDel, false);
+        var batch = new EditBatch($"Add {key.Item2}#{key.Item3}", new List<EditAtom> { atom });
+        _history.Push(batch);
+        ApplyEditBatch(batch, isUndo: false);
+        SelectEntryByKey(key);
+    }
+
+    private void DeleteCurrentEntry()
+    {
+        if (_selectedKey is null || !_entryMap.TryGetValue(_selectedKey.Value, out var rec))
+            return;
+        if (rec.Archive == SeamlessCoopLocale.ArchiveKey)
+            return;
+
+        DialogResult res = MessageBox.Show(
+            this,
+            string.Format(UiStrings.T(UiLang, "DeleteConfirmMsg"), rec.FmgName, rec.IdKey),
+            UiStrings.T(UiLang, "DeleteConfirmTitle"),
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (res != DialogResult.Yes)
+            return;
+
+        string? oldOv = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
+        bool oldDel = _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey);
+        var atom = new EditAtom(rec.Archive, rec.FmgName, rec.IdKey, oldOv, null, oldDel, !rec.IsCustomEntry);
+        var batch = new EditBatch($"Delete {rec.FmgName}#{rec.IdKey}", new List<EditAtom> { atom });
+        _history.Push(batch);
+        ApplyEditBatch(batch, isUndo: false);
+    }
+
+    private void OpenDiffReviewDialog()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        List<DiffEntryItem> BuildDiffItems()
+        {
+            var items = new List<DiffEntryItem>();
+            foreach (string arch in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
+            {
+                foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(arch))
+                {
+                    foreach (var (idKey, ovText) in idMap)
+                    {
+                        bool hasBase = _entryMap.TryGetValue((arch, fmgName, idKey), out var rec) && !rec.IsCustomEntry;
+                        items.Add(new DiffEntryItem(
+                            hasBase ? "Edit" : "New",
+                            arch,
+                            fmgName,
+                            idKey,
+                            rec?.OrigText ?? "",
+                            ovText,
+                            false));
+                    }
+                }
+                if (_overrides.Deleted.TryGetValue(arch, out var delArch))
+                {
+                    foreach (var (fmgName, delIds) in delArch)
+                    {
+                        foreach (string idKey in delIds)
+                        {
+                            _entryMap.TryGetValue((arch, fmgName, idKey), out var rec);
+                            items.Add(new DiffEntryItem(
+                                "Deleted",
+                                arch,
+                                fmgName,
+                                idKey,
+                                rec?.OrigText ?? "",
+                                "",
+                                true));
+                        }
+                    }
+                }
+            }
+            return items;
+        }
+
+        using var dlg = new DiffReviewDialog(
+            BuildDiffItems,
+            item =>
+            {
+                string? oldOv = GetOverride(item.Archive, item.FmgName, item.IdKey);
+                bool oldDel = _overrides.IsDeleted(item.Archive, item.FmgName, item.IdKey);
+                var atom = new EditAtom(item.Archive, item.FmgName, item.IdKey, oldOv, null, oldDel, false);
+                var batch = new EditBatch($"Revert {item.FmgName}#{item.IdKey}", new List<EditAtom> { atom });
+                _history.Push(batch);
+                ApplyEditBatch(batch, isUndo: false);
+            },
+            UiLang);
+
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.JumpTarget is not null)
+        {
+            var t = dlg.JumpTarget;
+            SelectEntryByKey((t.Archive, t.FmgName, t.IdKey));
+        }
+    }
+
+    private async Task ImportMissingFromEnglishAsync()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        _statusLbl.Text = UiStrings.T(UiLang, "Loading");
+        Cursor = Cursors.WaitCursor;
+        List<MissingIdCandidate> missing;
+        try
+        {
+            missing = await Task.Run(() =>
+                TranslationHelper.FindMissingIdsFromLanguage(_cfg, _bhd5, _oodle, "engus", _mergedArchives, _overrides));
+            DiagnosticLogger.Info("Tools", $"ImportMissingFromEnglishAsync scanned: missing={missing.Count}");
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Error("Tools", "ImportMissingFromEnglishAsync failed", ex);
+            MessageBox.Show(
+                this,
+                ex.Message + Environment.NewLine + Environment.NewLine + UiStrings.T(UiLang, "DiagErrorHint"),
+                UiStrings.T(UiLang, "LoadErrorTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return;
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+            UpdateStatusBar();
+        }
+
+        if (missing.Count == 0)
+        {
+            MessageBox.Show(this, UiStrings.T(UiLang, "ImportMissingNone"), UiStrings.T(UiLang, "ImportMissingTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        DialogResult ans = MessageBox.Show(
+            this,
+            string.Format(UiStrings.T(UiLang, "ImportMissingPrompt"), missing.Count),
+            UiStrings.T(UiLang, "ImportMissingTitle"),
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+        if (ans != DialogResult.Yes)
+            return;
+
+        var atoms = missing
+            .Select(m => new EditAtom(m.ArchiveKey, m.FmgName, m.Tid.ToString(), null, m.EnglishText, false, false))
+            .ToList();
+        var batch = new EditBatch($"Import Missing engus ({atoms.Count})", atoms);
+        _history.Push(batch);
+        ApplyEditBatch(batch, isUndo: false);
+
+        if (string.IsNullOrWhiteSpace(_cfg.ReferenceLanguage))
+            await SetReferenceLanguageAsync("engus");
+    }
+
+    private void ImportEditsFile()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        using var ofd = new OpenFileDialog
+        {
+            Filter = "Supported files (*.json;*.csv;*.xml)|*.json;*.csv;*.xml|JSON overrides (*.json)|*.json|CSV table (*.csv)|*.csv|WitchyBND XML (*.xml)|*.xml",
+            Multiselect = true,
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK || ofd.FileNames.Length == 0)
+            return;
+
+        try
+        {
+            var atoms = new List<EditAtom>();
+            foreach (string file in ofd.FileNames)
+            {
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext == ".json")
+                {
+                    var doc = ImportExportService.ImportJson(file);
+                    foreach (string arch in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
+                    {
+                        foreach (var (fmg, idMap) in doc.GetArchiveMap(arch))
+                        {
+                            foreach (var (idKey, val) in idMap)
+                            {
+                                string? oldOv = GetOverride(arch, fmg, idKey);
+                                bool oldDel = _overrides.IsDeleted(arch, fmg, idKey);
+                                atoms.Add(new EditAtom(arch, fmg, idKey, oldOv, val, oldDel, false));
+                            }
+                        }
+                        if (doc.Deleted.TryGetValue(arch, out var delMap))
+                        {
+                            foreach (var (fmg, ids) in delMap)
+                            {
+                                foreach (string idKey in ids)
+                                {
+                                    string? oldOv = GetOverride(arch, fmg, idKey);
+                                    bool oldDel = _overrides.IsDeleted(arch, fmg, idKey);
+                                    atoms.Add(new EditAtom(arch, fmg, idKey, oldOv, null, oldDel, true));
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (ext == ".csv")
+                {
+                    foreach (var (arch, fmg, idKey, val) in ImportExportService.ImportCsv(file))
+                    {
+                        string? oldOv = GetOverride(arch, fmg, idKey);
+                        bool oldDel = _overrides.IsDeleted(arch, fmg, idKey);
+                        if (_entryMap.TryGetValue((arch, fmg, idKey), out var ex) && !ex.IsCustomEntry && ex.OrigText == val)
+                            continue;
+                        atoms.Add(new EditAtom(arch, fmg, idKey, oldOv, val, oldDel, false));
+                    }
+                }
+                else if (ext == ".xml")
+                {
+                    var (fmgName, xmlEntries) = ImportExportService.ImportWitchyXmlFile(file);
+                    string arch = _allEntries.FirstOrDefault(e => string.Equals(e.FmgName, fmgName, StringComparison.OrdinalIgnoreCase))?.Archive ?? "item";
+                    foreach (var (tid, val) in xmlEntries)
+                    {
+                        string idKey = tid.ToString();
+                        string? oldOv = GetOverride(arch, fmgName, idKey);
+                        bool oldDel = _overrides.IsDeleted(arch, fmgName, idKey);
+                        if (_entryMap.TryGetValue((arch, fmgName, idKey), out var ex) && !ex.IsCustomEntry && ex.OrigText == val)
+                            continue;
+                        if (oldOv != val)
+                            atoms.Add(new EditAtom(arch, fmgName, idKey, oldOv, val, oldDel, false));
+                    }
+                }
+            }
+
+            if (atoms.Count > 0)
+            {
+                var batch = new EditBatch($"Import ({atoms.Count})", atoms);
+                _history.Push(batch);
+                ApplyEditBatch(batch, isUndo: false);
+            }
+            DiagnosticLogger.Action("IO", $"Imported {atoms.Count} edit(s) from {ofd.FileNames.Length} file(s).");
+            MessageBox.Show(this, string.Format(UiStrings.T(UiLang, "ImportSuccessMsg"), atoms.Count), UiStrings.T(UiLang, "MenuImport"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Error("IO", "ImportEditsFile failed", ex);
+            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "LoadErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ExportEditsFile()
+    {
+        using var sfd = new SaveFileDialog
+        {
+            Filter = "JSON overrides (*.json)|*.json|CSV (Edited rows) (*.csv)|*.csv|CSV (All entries) (*.csv)|*.csv|WitchyBND XML folder (pick any filename inside target folder) (*.fmg.xml)|*.fmg.xml",
+            FileName = $"ertext_export_{_cfg.Language}",
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            int count = 0;
+            if (sfd.FilterIndex == 1)
+            {
+                ImportExportService.ExportJson(sfd.FileName, _overrides);
+                count = _overrides.CountAll();
+            }
+            else if (sfd.FilterIndex == 2 || sfd.FilterIndex == 3)
+            {
+                bool onlyEdits = sfd.FilterIndex == 2;
+                var rows = new List<(string, string, string, string, string)>();
+                foreach (var rec in _allEntries)
+                {
+                    string? ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey);
+                    if (onlyEdits && ov is null) continue;
+                    rows.Add((rec.Archive, rec.FmgName, rec.IdKey, rec.OrigText, ov ?? rec.OrigText));
+                }
+                ImportExportService.ExportCsv(sfd.FileName, rows);
+                count = rows.Count;
+            }
+            else
+            {
+                string folder = Path.GetDirectoryName(sfd.FileName) ?? ModProject.ResolveOutputDir(_cfg);
+                var byFmg = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var rec in _allEntries)
+                {
+                    if (rec.Archive == SeamlessCoopLocale.ArchiveKey || _overrides.IsDeleted(rec.Archive, rec.FmgName, rec.IdKey))
+                        continue;
+                    if (!byFmg.TryGetValue(rec.FmgName, out var dict))
+                    {
+                        dict = new Dictionary<int, string>();
+                        byFmg[rec.FmgName] = dict;
+                    }
+                    dict[rec.Tid] = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) ?? rec.OrigText;
+                }
+                count = ImportExportService.ExportWitchyXmlFolder(folder, byFmg);
+            }
+
+            DiagnosticLogger.Action("IO", $"Exported {count} entry(s) (filter={sfd.FilterIndex}) to {sfd.FileName}");
+            MessageBox.Show(this, string.Format(UiStrings.T(UiLang, "ExportSuccessMsg"), count, sfd.FileName), UiStrings.T(UiLang, "MenuExport"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Error("IO", "ExportEditsFile failed", ex);
+            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "BuildErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ExportDiagnosticReport()
+    {
+        using var sfd = new SaveFileDialog
+        {
+            Filter = "Diagnostic Report (*.txt)|*.txt",
+            FileName = $"ERTextEditor_Report_{DateTime.Now:yyyyMMdd_HHmmss}.txt",
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            var layersByArch = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in _mergedArchives)
+                layersByArch[k] = new List<string>(v.ActiveLayers);
+
+            var conflictSamples = new List<string>();
+            foreach (var (ck, cv) in _conflicts.Take(15))
+                conflictSamples.Add($"{ck.FmgName} #{ck.IdKey} ({cv.PreviousMod} vs {cv.WinnerMod})");
+
+            var validationSamples = new List<string>();
+            foreach (string archKey in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
+            {
+                bool isSeamless = archKey == SeamlessCoopLocale.ArchiveKey;
+                foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(archKey))
+                {
+                    foreach (var (idKey, ovText) in idMap)
+                    {
+                        if (!_entryMap.TryGetValue((archKey, fmgName, idKey), out var rec))
+                            continue;
+                        var rep = TextValidator.Validate(rec.OrigText, ovText, "en", checkBracePlaceholders: isSeamless);
+                        foreach (var issue in rep.Issues)
+                        {
+                            validationSamples.Add($"[{issue.Severity}] {fmgName} #{idKey} ({issue.Code}): {issue.Message}");
+                            if (validationSamples.Count >= 25)
+                                break;
+                        }
+                        if (validationSamples.Count >= 25)
+                            break;
+                    }
+                    if (validationSamples.Count >= 25)
+                        break;
+                }
+                if (validationSamples.Count >= 25)
+                    break;
+            }
+
+            var snapshot = new DiagnosticWorkspaceSnapshot
+            {
+                TotalEntries = _allEntries.Count,
+                FilteredEntries = _filteredEntries.Count,
+                PresentFmgCount = _presentFmgs.Count,
+                SourcesDesc = _loadedSourcesDesc,
+                OodleLoaded = _oodle is not null,
+                OodleCanCompress = _oodle?.SupportsCompression ?? false,
+                Bhd5Loaded = _bhd5 is not null,
+                SeamlessDir = _seamlessLocale?.LocaleDir ?? "",
+                SeamlessKeyCount = _seamlessLocale?.Entries.Count ?? 0,
+                RegulationSource = _regulation?.SourceLabel ?? "",
+                RegulationIndexedRows = _regulation?.TotalIndexedRows ?? 0,
+                ActiveProfileName = ProfileManager.GetActiveProfile().Name,
+                ProfileCount = ProfileManager.LoadManifest().Profiles.Count,
+                HasUnbuiltChanges = _hasUnbuiltChanges,
+                SelectedEntryKey = _selectedKey is { } sk ? $"{sk.Archive}/{sk.FmgName}#{sk.IdKey}" : "",
+                ActiveLayersByArchive = layersByArch,
+                ConflictCount = _conflicts.Count,
+                ConflictSamples = conflictSamples,
+                ValidationIssueSamples = validationSamples,
+            };
+
+            DiagnosticLogger.ExportReport(sfd.FileName, _cfg, _overrides, snapshot);
+            DiagnosticLogger.Action("Diag", $"Exported diagnostic report to {sfd.FileName}");
+
+            DialogResult ans = MessageBox.Show(
+                this,
+                string.Format(UiStrings.T(UiLang, "DiagExportSuccessMsg"), sfd.FileName),
+                UiStrings.T(UiLang, "DiagExportSuccessTitle"),
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (ans == DialogResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{sfd.FileName}\"")
+                {
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Error("Diag", "ExportDiagnosticReport failed", ex);
+            MessageBox.Show(this, ex.Message, UiStrings.T(UiLang, "BuildErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OpenRegulationInspectorDialog()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        if (_regulation is null)
+        {
+            MessageBox.Show(
+                this,
+                UiStrings.T(UiLang, "RegNotLoadedMsg"),
+                UiStrings.T(UiLang, "RegInspectorTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        var candidates = _regulation.FindUnnamedParamEntries(_mergedArchives, _overrides, ResolveLiveEntryText);
+        DiagnosticLogger.Info("Regulation", $"Opened RegulationInspector: candidates={candidates.Count}, source={_regulation.SourceLabel}");
+
+        using var dlg = new RegulationInspectorDialog(candidates, _regulation.SourceLabel, _regulation.HasVanillaComparison, UiLang);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.SelectedToAdd is not { } cand)
+            return;
+
+        string initText = !string.IsNullOrWhiteSpace(cand.DevRowName) ? cand.DevRowName : $"[NEW #{cand.Tid}]";
+        var key = (cand.ArchiveKey, cand.FmgName, cand.Tid.ToString());
+        string? oldOv = GetOverride(key.ArchiveKey, key.FmgName, key.Item3);
+        bool oldDel = _overrides.IsDeleted(key.ArchiveKey, key.FmgName, key.Item3);
+        var atom = new EditAtom(key.ArchiveKey, key.FmgName, key.Item3, oldOv, initText, oldDel, false);
+        var batch = new EditBatch($"Add from regulation.bin {cand.FmgName}#{cand.Tid}", new List<EditAtom> { atom });
+        _history.Push(batch);
+        ApplyEditBatch(batch, isUndo: false);
+        SelectEntryByKey(key);
+    }
+
+    private bool MaterializeCustomOverrides(
+        List<EntryRecord> entries,
+        Dictionary<(string Archive, string FmgName, string IdKey), EntryRecord> entryMap,
+        ICollection<string> presentFmgs)
+    {
+        bool addedAny = false;
+        int customSeq = 1000000 + entries.Count;
+        foreach (string archKey in new[] { "item", "menu", SeamlessCoopLocale.ArchiveKey })
+        {
+            var ovKeysByFmg = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (fmgName, idMap) in _overrides.GetArchiveMap(archKey))
+                ovKeysByFmg[fmgName] = idMap.Keys;
+
+            if (_overrides.Deleted.TryGetValue(archKey, out var delArchMap))
+            {
+                foreach (var (fmgName, delKeys) in delArchMap)
+                {
+                    ovKeysByFmg[fmgName] = ovKeysByFmg.TryGetValue(fmgName, out var existingKeys)
+                        ? existingKeys.Concat(delKeys).Distinct(StringComparer.Ordinal)
+                        : delKeys;
+                }
+            }
+
+            foreach (var (fmgName, idKeys) in ovKeysByFmg)
+            {
+                foreach (string idKey in idKeys)
+                {
+                    if (entryMap.ContainsKey((archKey, fmgName, idKey)))
+                        continue;
+
+                    if (!presentFmgs.Contains(fmgName))
+                        presentFmgs.Add(fmgName);
+                    int tid = int.TryParse(idKey, out int parsedTid) ? parsedTid : customSeq++;
+                    string ovVal = GetOverride(archKey, fmgName, idKey) ?? "";
+                    string baseBlob = TextMetadata.NormalizeSearch($"{idKey} Custom");
+                    var rec = new EntryRecord
+                    {
+                        Archive = archKey,
+                        FmgName = fmgName,
+                        Tid = tid,
+                        IdKey = idKey,
+                        OrigText = "",
+                        LinkedName = "",
+                        IsInfusionDuplicate = false,
+                        IsPlaceholder = false,
+                        SourceLabel = "Custom",
+                        Conflict = null,
+                        IsCustomEntry = true,
+                        BaseSearchBlob = baseBlob,
+                        SearchBlob = ovVal.Length == 0 ? baseBlob : TextMetadata.NormalizeSearch($"{baseBlob} {ovVal}"),
+                    };
+                    entries.Add(rec);
+                    entryMap[rec.Key] = rec;
+                    addedAny = true;
+                }
+            }
+        }
+        return addedAny;
+    }
+
+    private void RefreshProfileCombo()
+    {
+        var manifest = ProfileManager.LoadManifest();
+        _suppressComboEvents = true;
+        _profileIds.Clear();
+        _profileCombo.Items.Clear();
+
+        int selIdx = 0;
+        string activeName = ProfileManager.DefaultProfileName;
+        for (int i = 0; i < manifest.Profiles.Count; i++)
+        {
+            var p = manifest.Profiles[i];
+            _profileIds.Add(p.Id);
+            _profileCombo.Items.Add(p.Name);
+            if (string.Equals(p.Id, _activeProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                selIdx = i;
+                activeName = p.Name;
+            }
+        }
+
+        if (_profileCombo.Items.Count > 0)
+            _profileCombo.SelectedIndex = selIdx;
+        _suppressComboEvents = false;
+
+        Text = $"{UiStrings.T(UiLang, "AppTitle")} v{UpdateService.CurrentVersionString} [{activeName}]";
+    }
+
+    private void SwitchProfile(string targetProfileId)
+    {
+        if (string.Equals(targetProfileId, _activeProfileId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!ConfirmDiscardUnsaved())
+        {
+            RefreshProfileCombo();
+            return;
+        }
+
+        var profile = ProfileManager.SetActiveProfile(targetProfileId);
+        _activeProfileId = profile.Id;
+        _cfg.ActiveProfile = profile.Id;
+        ModProject.SaveConfig(_cfg);
+        _overrides = ModProject.LoadOverrides(_cfg.Language, _activeProfileId);
+
+        ApplyLoadedOverridesToWorkspace();
+        DiagnosticLogger.Action("Profile", $"Switched workspace to profile '{profile.Name}' ({profile.Id}), lang={_cfg.Language}, edits={_overrides.CountAll()}");
+    }
+
+    private void ApplyLoadedOverridesToWorkspace()
+    {
+        bool listChanged = false;
+        for (int i = _allEntries.Count - 1; i >= 0; i--)
+        {
+            if (_allEntries[i].IsCustomEntry)
+            {
+                var k = _allEntries[i].Key;
+                if (_selectedKey == k)
+                    _selectedKey = null;
+                _entryMap.Remove(k);
+                _allEntries.RemoveAt(i);
+                listChanged = true;
+            }
+        }
+
+        foreach (var rec in _allEntries)
+        {
+            string ov = GetOverride(rec.Archive, rec.FmgName, rec.IdKey) ?? "";
+            rec.SearchBlob = ov.Length == 0
+                ? rec.BaseSearchBlob
+                : TextMetadata.NormalizeSearch($"{rec.BaseSearchBlob} {ov}");
+        }
+
+        int prevFmgCount = _presentFmgs.Count;
+        if (MaterializeCustomOverrides(_allEntries, _entryMap, _presentFmgs))
+            listChanged = true;
+
+        if (_presentFmgs.Count != prevFmgCount)
+        {
+            _presentFmgs = _presentFmgs
+                .OrderBy(TextMetadata.GetFmgOrder)
+                .ThenBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            RefreshCategoryCombo();
+        }
+
+        if (listChanged)
+        {
+            _allEntries.Sort((a, b) =>
+            {
+                int cmp = TextMetadata.GetFmgOrder(a.FmgName).CompareTo(TextMetadata.GetFmgOrder(b.FmgName));
+                return cmp != 0 ? cmp : a.Tid.CompareTo(b.Tid);
+            });
+        }
+
+        _history.Clear();
+        _dirtyEditor = false;
+        _dirtyLbl.Text = "";
+        _hasUnbuiltChanges = true;
+        UpdateBuildButtonText();
+        UpdateEditedCounter();
+        UpdateUndoRedoMenus();
+        RefreshProfileCombo();
+        ApplyFilter();
+
+        if (_selectedKey is not null && _entryMap.ContainsKey(_selectedKey.Value))
+        {
+            LoadEntryIntoEditor(_selectedKey.Value);
+        }
+        else
+        {
+            _selectedKey = null;
+            _headerLbl.Text = UiStrings.T(UiLang, "SelectHint");
+            _conflictInfoLbl.Visible = false;
+            _paramInfoLbl.Visible = false;
+            _relatedPanel.Visible = false;
+            _syncCopiesChk.Visible = false;
+            _origBox.Text = "";
+            _refBox.Text = "";
+            _suppressDirty = true;
+            _editBox.Text = "";
+            _suppressDirty = false;
+            RefreshTagWarning();
+        }
+    }
+
+    private void QuickCreateProfile()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        var manifest = ProfileManager.LoadManifest();
+        string activeName = ProfileManager.GetActiveProfile().Name;
+        using var dlg = new CreateProfileDialog(
+            UiStrings.T(UiLang, "ProfileNewTitle"),
+            "",
+            cloneSourceName: activeName,
+            name =>
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    return UiStrings.T(UiLang, "ProfileNameInvalid");
+                if (manifest.Profiles.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    return UiStrings.T(UiLang, "ProfileNameInvalid");
+                return null;
+            },
+            UiLang);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var created = ProfileManager.CreateProfile(dlg.ProfileName, dlg.CloneCurrent ? _activeProfileId : null);
+        SwitchProfile(created.Id);
+    }
+
+    private void OpenProfilesDialog()
+    {
+        if (!ConfirmDiscardUnsaved())
+            return;
+
+        using var dlg = new ProfilesDialog(_cfg.Language, UiLang);
+        DialogResult res = dlg.ShowDialog(this);
+        string currentManifestActive = ProfileManager.GetActiveProfile().Id;
+        if (res == DialogResult.OK)
+        {
+            if (!string.Equals(dlg.SelectedProfileId, _activeProfileId, StringComparison.OrdinalIgnoreCase))
+                SwitchProfile(dlg.SelectedProfileId);
+            else if (dlg.ProfilesChanged)
+                RefreshProfileCombo();
+        }
+        else if (!string.Equals(currentManifestActive, _activeProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            SwitchProfile(currentManifestActive);
+        }
+        else if (dlg.ProfilesChanged)
+        {
+            RefreshProfileCombo();
+        }
     }
 }
